@@ -28,14 +28,14 @@ export type PlaybackPlayerResult = {
   id: string;
   profile: string | null;
   color: PlayerColor;
-  score: number;
+  score: number | null;
 };
 
 type FinalResultsInput = {
   multiplayer: boolean;
   players: ReturnType<typeof usePlaybackMicState>['players'];
   activeProfile: string | null;
-  soloScore: number;
+  soloScore: number | null;
 };
 
 function buildFinalResults(input: FinalResultsInput): PlaybackPlayerResult[] {
@@ -114,7 +114,9 @@ export function usePlaybackResult(
       soloScore: scoreRef.current,
     });
     const shouldShowResult =
-      multiplayer || queuePlayback || finalResults.some((result) => result.score > 0);
+      multiplayer ||
+      queuePlayback ||
+      finalResults.some((result) => result.score !== null && result.score > 0);
 
     if (!shouldShowResult) {
       handleExit();
@@ -123,12 +125,13 @@ export function usePlaybackResult(
 
     void (async () => {
       try {
-        await Promise.all(
-          finalResults.flatMap((result) =>
-            result.profile === null ? [] : [addScore(fileHash, result.score, result.profile)],
-          ),
+        const saves = finalResults.flatMap((result) =>
+          result.profile === null || result.score === null
+            ? []
+            : [addScore(fileHash, result.score, result.profile)],
         );
-        if (finalResults.some((result) => result.profile !== null)) {
+        await Promise.all(saves);
+        if (saves.length > 0) {
           await queryClient.invalidateQueries({ queryKey: PROFILES });
         }
       } catch (error) {
@@ -138,7 +141,7 @@ export function usePlaybackResult(
           }),
         );
       }
-      setResults(finalResults.toSorted((left, right) => right.score - left.score));
+      setResults(finalResults.toSorted((left, right) => (right.score ?? -1) - (left.score ?? -1)));
       setShowResult(true);
     })();
   }, [

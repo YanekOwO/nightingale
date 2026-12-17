@@ -50,7 +50,6 @@ export type PlaybackTransportActions = {
   setGuideVolume: (volume: number) => void;
   setMasterVolume: (volume: number) => void;
   getVocalsBuffer: AudioPlayer['getVocalsBuffer'];
-  getScoringBuffer: AudioPlayer['getScoringBuffer'];
   getAudioContext: AudioPlayer['getAudioContext'];
   startPlayback: () => void;
   /** Raw audio-engine pause; does NOT raise the `paused` UI flag. */
@@ -194,7 +193,6 @@ export function PlaybackTransportProvider({
       setGuideVolume: audio.setGuideVolume,
       setMasterVolume: audio.setMasterVolume,
       getVocalsBuffer: audio.getVocalsBuffer,
-      getScoringBuffer: audio.getScoringBuffer,
       getAudioContext: audio.getAudioContext,
       startPlayback: audio.play,
       pauseAudio: audio.pause,
@@ -209,7 +207,6 @@ export function PlaybackTransportProvider({
       audio.setGuideVolume,
       audio.setMasterVolume,
       audio.getVocalsBuffer,
-      audio.getScoringBuffer,
       audio.getAudioContext,
       audio.play,
       audio.pause,

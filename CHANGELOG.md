@@ -11,6 +11,13 @@ GitHub Release body. If a section is missing the release is still created
 with a fallback body, but ideally every tagged version has its own entry
 below.
 
+## [Unreleased]
+
+### Features
+
+- Follow your voice on a larger piano roll with reference notes from the separated vocals, your actual singing octave, and live tuning and input-level readings. Songs without a vocal reference now play without a score.
+- Open Vocal monitor from the sidebar to practice and watch your pitch without choosing a song.
+
 ## [1.5.0] - 2026-12-08
 
 ### Features

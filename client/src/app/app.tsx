@@ -9,6 +9,7 @@ import { loadInterfaceLanguage } from '@/bridge/remote-control';
 import { LibraryPage } from '@/features/library/library-page';
 import { MenuLayout } from '@/features/menu/menu';
 import { MenuFocusProvider } from '@/features/menu/providers/menu-focus-context';
+import { MonitorPage } from '@/features/monitor/monitor-page';
 import { Playback } from '@/features/playback/playback';
 import { RemoteQueuePage } from '@/features/remote/remote-queue';
 import { SettingsPage } from '@/features/settings/settings';
@@ -48,6 +49,7 @@ const InnerWrapper = () => (
               <Route path="settings" element={<SettingsPage />} />
             </Route>
             <Route path="/playback" element={<Playback />} />
+            <Route path="/monitor" element={<MonitorPage />} />
           </Routes>
         </TauriAppShell>
       </BrowserRouter>

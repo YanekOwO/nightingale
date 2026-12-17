@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 
 import {
   microphoneAdapter,
@@ -7,63 +8,98 @@ import {
 } from '@/bridge/microphone';
 import { useMicSamples } from '@/features/microphone/hooks/use-mic-samples';
 import { SampleRing } from '@/features/microphone/lib/sample-ring';
-import { PITCH_WINDOW_SAMPLES } from '@/features/playback/lib/pitch/constants';
-import { createPitchDetector, detectPitchFromSamples } from '@/features/playback/lib/pitch/detect';
+import { PITCH_STALE_SECONDS, PITCH_WINDOW_SAMPLES } from '@/features/pitch/constants';
+import { createPitchDetector, detectPitch } from '@/features/pitch/detection';
+import type { PitchMeasurement } from '@/features/pitch/types';
+import { t } from '@/i18n';
 
-/** ~30 Hz pitch updates: more than enough for vocal pitch tracking. */
 const PITCH_TICK_MS = 33;
-const RING_CAPACITY = PITCH_WINDOW_SAMPLES * 2;
 
-const defaultAdapter = microphoneAdapter;
+function newInputBuffer() {
+  return {
+    ring: new SampleRing(PITCH_WINDOW_SAMPLES * 2),
+    sampleRate: 0,
+    receivedAt: -Infinity,
+    revision: 0,
+  };
+}
 
-export function useMicPitch(captureId: string, enabled: boolean) {
-  const [latestPitch, setLatestPitch] = useState<number | null>(null);
-  const ringRef = useRef<SampleRing | null>(null);
-  const sampleRateRef = useRef(0);
-
-  if (ringRef.current === null) {
-    ringRef.current = new SampleRing(RING_CAPACITY);
-  }
+export function useMicPitch(
+  captureId: string,
+  enabled: boolean,
+  captureSessionKey: string | null = null,
+) {
+  const session = useMemo(
+    () => ({ captureId, captureSessionKey, enabled }),
+    [captureId, captureSessionKey, enabled],
+  );
+  const [reading, setReading] = useState<{
+    session: typeof session;
+    measurement: PitchMeasurement | null;
+  } | null>(null);
+  const measurement = reading?.session === session ? reading.measurement : null;
+  const inputRef = useRef<ReturnType<typeof newInputBuffer> | null>(null);
 
   useMicSamples(
     captureId,
     (frame) => {
-      sampleRateRef.current = frame.sample_rate;
-      ringRef.current?.push(frame.samples);
+      const input = inputRef.current;
+      if (input === null) {
+        return;
+      }
+      if (input.sampleRate !== frame.sample_rate) {
+        input.ring.reset();
+      }
+      input.sampleRate = frame.sample_rate;
+      input.ring.push(frame.samples);
+      input.receivedAt = performance.now() / 1000;
+      input.revision += 1;
     },
     enabled,
   );
 
   useEffect(() => {
-    if (!enabled) {
-      ringRef.current?.reset();
-      sampleRateRef.current = 0;
+    if (!session.enabled) {
+      inputRef.current = null;
       return undefined;
     }
 
+    const input = newInputBuffer();
+    inputRef.current = input;
     const detector = createPitchDetector();
-    const window = new Float32Array(PITCH_WINDOW_SAMPLES);
-
+    const samples = new Float32Array(PITCH_WINDOW_SAMPLES);
+    let processedRevision = 0;
     const tick = () => {
-      const ring = ringRef.current;
-      const sr = sampleRateRef.current;
-      if (!ring || sr === 0) {
+      if (performance.now() / 1000 - input.receivedAt > PITCH_STALE_SECONDS) {
+        setReading({ session, measurement: null });
         return;
       }
-      if (!ring.readMostRecent(window)) {
+      if (input.revision === processedRevision || !input.ring.readMostRecent(samples)) {
         return;
       }
-      const hz = detectPitchFromSamples(detector, window, sr);
-      setLatestPitch(hz);
+      processedRevision = input.revision;
+      setReading({
+        session,
+        measurement: {
+          ...detectPitch(detector, samples, input.sampleRate),
+          observedAtSec: input.receivedAt,
+        },
+      });
     };
+    const timer = setInterval(tick, PITCH_TICK_MS);
+    return () => {
+      clearInterval(timer);
+      inputRef.current = null;
+    };
+  }, [session]);
 
-    const id = setInterval(tick, PITCH_TICK_MS);
-
-    return () => clearInterval(id);
-  }, [enabled]);
-
-  const error: string | null = null;
-  return { latestPitch: enabled ? latestPitch : null, active: enabled, error };
+  return {
+    session,
+    latestPitch: enabled ? (measurement?.hz ?? null) : null,
+    measurement: enabled ? measurement : null,
+    active: enabled,
+    error: null,
+  };
 }
 
 type MicCaptureInput = {
@@ -73,58 +109,74 @@ type MicCaptureInput = {
   options: MicCaptureOptions;
 };
 
+type CaptureRequest = { captureId: string; deviceId: string | null; enabled: boolean };
+
+type CaptureStatus = {
+  request: CaptureRequest;
+  active: boolean;
+  error: string | null;
+};
+
+const errorMessage = (cause: unknown): string =>
+  cause instanceof Error ? cause.message : String(cause);
+
 export function useMicCapture(
   { captureId, deviceId, enabled, options }: MicCaptureInput,
-  adapter: MicrophoneAdapter = defaultAdapter,
+  adapter: MicrophoneAdapter = microphoneAdapter,
 ) {
-  const [active, setActive] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const request = useMemo(() => ({ captureId, deviceId, enabled }), [captureId, deviceId, enabled]);
+  const [status, setStatus] = useState<CaptureStatus | null>(null);
 
   useEffect(() => {
-    if (!enabled) {
+    if (!request.enabled) {
       return undefined;
     }
-
-    let cancelled = false;
-
-    const run = async () => {
+    const controller = new AbortController();
+    const initial: CaptureStatus = { request, active: false, error: null };
+    void (async () => {
       try {
-        await adapter.startCapture(captureId, deviceId, { emit_audio: false });
-
-        if (cancelled) {
-          return;
+        await adapter.startCapture(request.captureId, request.deviceId, { emit_audio: false });
+        if (!controller.signal.aborted) {
+          setStatus({ ...initial, active: true });
         }
-
-        setActive(true);
-        setError(null);
-      } catch (e) {
-        if (!cancelled) {
-          void adapter.stopCapture(captureId).catch(() => {});
-          const msg = e instanceof Error ? e.message : String(e);
-          setError(msg);
-          setActive(false);
+      } catch (cause) {
+        if (!controller.signal.aborted) {
+          setStatus({ ...initial, error: errorMessage(cause) });
         }
       }
-    };
-
-    void run();
-
+    })();
     return () => {
-      cancelled = true;
-      setActive(false);
-      void adapter.stopCapture(captureId).catch(() => {});
+      controller.abort();
+      void (async () => {
+        try {
+          await adapter.stopCapture(request.captureId);
+        } catch (cause) {
+          toast.error(t('microphone.stopError', { error: errorMessage(cause) }));
+        }
+      })();
     };
-  }, [adapter, captureId, deviceId, enabled]);
+  }, [adapter, request]);
 
+  const matches = enabled && status?.request === request;
+  const active = matches && status.active;
   useEffect(() => {
-    if (!enabled || !active) {
-      return;
+    if (!active) {
+      return undefined;
     }
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        await adapter.setMonitoring(request.captureId, options.emit_audio);
+      } catch (cause) {
+        if (!controller.signal.aborted) {
+          setStatus({ request, active: true, error: errorMessage(cause) });
+        }
+      }
+    })();
+    return () => {
+      controller.abort();
+    };
+  }, [active, adapter, request, options.emit_audio]);
 
-    void adapter.setMonitoring(captureId, options.emit_audio).catch((cause: unknown) => {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    });
-  }, [active, adapter, captureId, enabled, options.emit_audio]);
-
-  return { active: enabled && active, error: enabled ? error : null };
+  return { active, error: matches ? status.error : null };
 }

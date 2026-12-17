@@ -1,5 +1,6 @@
 import { useCallback, useEffect } from 'react';
 
+import type { NavAction } from '@/app/providers/nav-input-context';
 import { useNavInput } from '@/features/menu/hooks/use-nav-input';
 import { usePlaybackConfigPersist } from '@/features/playback/hooks/use-playback-config-persist';
 import {
@@ -62,14 +63,42 @@ function handleMasterKey(key: string, actions: KeyboardActions): boolean {
   return true;
 }
 
+function playbackShortcutBlocked(event: KeyboardEvent): boolean {
+  const editing =
+    event.target instanceof Element &&
+    event.target.closest(
+      'input:not([type="range"]), textarea, select, [contenteditable]:not([contenteditable="false"])',
+    ) !== null;
+  const menuOpen = document.querySelector('[role="listbox"], [role="menu"]') !== null;
+  return (
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    editing ||
+    menuOpen
+  );
+}
+
+function handlePauseShortcut(event: KeyboardEvent, actions: KeyboardActions): boolean {
+  if (event.key !== ' ') {
+    return false;
+  }
+  if (event.target instanceof Element && event.target.closest('[data-nav-passthrough] button')) {
+    return true;
+  }
+  event.preventDefault();
+  if (actions.paused) {
+    actions.handleContinue();
+  } else {
+    actions.handlePause();
+  }
+  return true;
+}
+
 function handleKeyboardShortcut(event: KeyboardEvent, actions: KeyboardActions): void {
-  if (event.key === ' ') {
-    event.preventDefault();
-    if (actions.paused) {
-      actions.handleContinue();
-    } else {
-      actions.handlePause();
-    }
+  if (playbackShortcutBlocked(event) || handlePauseShortcut(event, actions)) {
     return;
   }
   if (actions.paused || handleGuideKey(event.key, actions) || handleMasterKey(event.key, actions)) {
@@ -88,6 +117,51 @@ function handleKeyboardShortcut(event: KeyboardEvent, actions: KeyboardActions):
     r: actions.handleToggleMicMonitor,
   };
   shortcuts[event.key.toLowerCase()]?.();
+}
+
+function directionStep(action: NavAction): number {
+  if (action.up || action.left) {
+    return -1;
+  }
+  return action.down || action.right ? 1 : 0;
+}
+
+function handleRollMenu(action: NavAction): boolean {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || active.closest('[role="listbox"]') === null) {
+    return false;
+  }
+  const actions: [boolean, string][] = [
+    [action.up, 'ArrowUp'],
+    [action.down, 'ArrowDown'],
+    [action.confirm, 'Enter'],
+    [action.back, 'Escape'],
+  ];
+  const key = actions.find(([pressed]) => pressed)?.[1];
+  if (key !== undefined) {
+    active.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+  }
+  return true;
+}
+
+function handlePianoRollInput(action: NavAction): boolean {
+  const roll = document.querySelector('[data-piano-roll]');
+  if (!roll) {
+    return false;
+  }
+  const controls = Array.from(roll.querySelectorAll<HTMLElement>('button:not([disabled])'));
+  const index = controls.findIndex((control) => control === document.activeElement);
+  if (action.confirm && index >= 0) {
+    controls[index].click();
+    return true;
+  }
+  const step = directionStep(action);
+  if (step !== 0) {
+    const next = index < 0 ? 0 : (index + step + controls.length) % controls.length;
+    controls[next]?.focus();
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -110,11 +184,34 @@ export function usePlaybackInput(config: AppConfig | null, enabled = true) {
 
   const pausedRef = useLatestRef(paused);
 
+  const skipGap = useCallback(() => {
+    if (!isReady) {
+      return;
+    }
+    const time = getCurrentTime();
+    if (time < firstSegmentStart - introSkipLeadSec) {
+      handleSkipIntro();
+    } else if (time > lastSegmentEnd + 1) {
+      handleSkipOutro();
+    }
+  }, [
+    isReady,
+    getCurrentTime,
+    firstSegmentStart,
+    introSkipLeadSec,
+    lastSegmentEnd,
+    handleSkipIntro,
+    handleSkipOutro,
+  ]);
+
   // Gamepad: nav.back = pause/resume, nav.confirm = skip intro/outro
   useNavInput(
     useCallback(
       (action) => {
         if (!enabled) {
+          return;
+        }
+        if (!pausedRef.current && handleRollMenu(action)) {
           return;
         }
         if (action.back) {
@@ -130,31 +227,15 @@ export function usePlaybackInput(config: AppConfig | null, enabled = true) {
           return;
         }
 
+        if (handlePianoRollInput(action)) {
+          return;
+        }
+
         if (action.confirm) {
-          if (!isReady) {
-            return;
-          }
-          const t = getCurrentTime();
-          if (t < firstSegmentStart - introSkipLeadSec) {
-            handleSkipIntro();
-          } else if (t > lastSegmentEnd + 1) {
-            handleSkipOutro();
-          }
+          skipGap();
         }
       },
-      [
-        enabled,
-        handlePause,
-        handleContinue,
-        pausedRef,
-        isReady,
-        getCurrentTime,
-        firstSegmentStart,
-        lastSegmentEnd,
-        introSkipLeadSec,
-        handleSkipIntro,
-        handleSkipOutro,
-      ],
+      [enabled, handlePause, handleContinue, pausedRef, skipGap],
     ),
   );
 

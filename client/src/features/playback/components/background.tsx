@@ -9,34 +9,16 @@ import { t, useTranslation } from '@/i18n';
 
 import { BackgroundLifecycleContext, useBackgroundLifecycle } from './background-lifecycle-context';
 import { CustomBackground } from './custom-background';
-import { PitchGuideBackground } from './pitch-guide-background';
 import { PixabayVideo } from './pixabay-video';
 import { ShaderVisualizer } from './shader-visualizer';
 import { SourceVideo } from './source-video';
-import { PITCH_GUIDE_SHADER_ID, themeKey } from './theme';
+import { themeKey } from './theme';
 
 const LOAD_TIMEOUT_MS = 15_000;
 
-function ShaderBranch({
-  id,
-  shaderIndex,
-  isPlaying,
-}: {
-  id: string;
-  shaderIndex: number;
-  isPlaying: boolean;
-}) {
+function ShaderBranch({ shaderIndex, isPlaying }: { shaderIndex: number; isPlaying: boolean }) {
   const { reactiveRef } = usePlaybackMicActions();
   const { ready } = useBackgroundLifecycle();
-  if (id === PITCH_GUIDE_SHADER_ID) {
-    return (
-      <PitchGuideBackground
-        shaderIndex={shaderIndex}
-        isPlaying={isPlaying}
-        reactiveRef={reactiveRef}
-      />
-    );
-  }
   return (
     <ShaderVisualizer
       shaderIndex={shaderIndex}
@@ -129,7 +111,7 @@ function ActiveBackground() {
               <SourceVideo isActive={theme.kind === 'source'} />
             )}
             {theme.kind === 'shader' && (
-              <ShaderBranch id={theme.id} shaderIndex={theme.shaderIndex} isPlaying={isPlaying} />
+              <ShaderBranch shaderIndex={theme.shaderIndex} isPlaying={isPlaying} />
             )}
             {theme.kind === 'pixabay' && (
               <PixabayVideo flavor={videoFlavor} isPlaying={isPlaying} />

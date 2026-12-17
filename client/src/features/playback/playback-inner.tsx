@@ -19,12 +19,7 @@ import { LyricsDisplay } from '@/features/playback/components/lyrics-display';
 import { PauseOverlay } from '@/features/playback/components/pause-overlay';
 import { PitchGraph } from '@/features/playback/components/pitch-graph';
 import { PlaybackHud } from '@/features/playback/components/playback-hud';
-import {
-  isPitchGuideTheme,
-  isPixabayTheme,
-  themeKey,
-  themeName,
-} from '@/features/playback/components/theme';
+import { isPixabayTheme, themeKey, themeName } from '@/features/playback/components/theme';
 import { usePlaybackInput, usePlaybackResult } from '@/features/playback/hooks';
 import { usePlaybackConfigPersist } from '@/features/playback/hooks/use-playback-config-persist';
 import { usePlaybackRemote } from '@/features/playback/hooks/use-playback-remote';
@@ -104,8 +99,6 @@ function PlaybackLayout({
     pitchGraphScale,
     lyricsRomanizationMode,
   } = displaySettings(config);
-  const hudPosition = lyricsVerticalPosition === 'top' ? 'bottom' : 'top';
-  const sessionWindowControls = sessionPlayback && isTauri;
 
   const result = usePlaybackResult(song, queuePlayback, players ?? []);
   usePlaybackInput(config, !result.open);
@@ -230,25 +223,25 @@ function PlaybackLayout({
   });
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-black" style={{ contain: 'strict' }}>
+    <div className="fixed inset-0 overflow-y-auto bg-black" style={{ contain: 'strict' }}>
       <Background />
-      <PlaybackHud
-        title={song.title}
-        artist={song.artist}
-        config={config}
-        position={hudPosition}
-        windowControls={sessionWindowControls}
-      />
-      {!isPitchGuideTheme(theme) && (
-        <PitchGraph series={mic.series} position={hudPosition} scale={pitchGraphScale} />
-      )}
-      <LyricsDisplay
-        segments={segments}
-        verticalPosition={lyricsVerticalPosition}
-        horizontalPosition={lyricsHorizontalPosition}
-        scale={lyricsScale}
-        romanizationMode={lyricsRomanizationMode}
-      />
+      <div
+        className={`relative z-20 flex h-full min-h-0 flex-col gap-2 px-3 pb-3 md:px-4 ${isTauri && sessionPlayback ? 'pt-12' : 'pt-3'}`}
+      >
+        <PlaybackHud title={song.title} artist={song.artist} config={config} />
+        <div className="min-h-80 flex-1 sm:min-h-64">
+          <PitchGraph scale={pitchGraphScale} />
+        </div>
+        <div className="relative h-1/4 min-h-24 shrink-0">
+          <LyricsDisplay
+            segments={segments}
+            verticalPosition={lyricsVerticalPosition}
+            horizontalPosition={lyricsHorizontalPosition}
+            scale={lyricsScale}
+            romanizationMode={lyricsRomanizationMode}
+          />
+        </div>
+      </div>
 
       {!started && <LoadingScreen song={song} />}
 

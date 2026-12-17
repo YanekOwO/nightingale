@@ -23,6 +23,7 @@ While a song is playing:
 - **Escape / B**: Exit back to the song menu
 - **G**: Toggle guide vocals on/off
 - **+ / -**: Adjust guide vocal volume
+- Press `[` or `]` to lower or raise master volume.
 - **T**: Cycle through background themes (shaders, video, source)
 - **F**: Cycle through Pixabay video flavors (Nature, Underwater, Space, City, Countryside)
 - **M**: Toggle microphone for pitch scoring during solo playback
@@ -31,7 +32,7 @@ While a song is playing:
 - **F11**: Toggle fullscreen
 - **HUD chevron**: Expand the playback controls, hide them, or return to the compact row (also works by touch)
 
-The playback HUD shows live guide-vocal volume, master volume, microphone, monitoring, background theme, and video flavor. While a song plays, Nightingale keeps the screen awake where the browser supports the Wake Lock API.
+The playback HUD shows live guide-vocal volume, master volume, microphone, monitoring, background theme, and video flavor. The piano roll has its own time window, octave and range reset controls. While a song plays, Nightingale keeps the screen awake where the browser supports the Wake Lock API.
 
 ## Song List and Details Controls
 

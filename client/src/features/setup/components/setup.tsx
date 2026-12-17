@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router';
 
 import logoSrc from '@/assets/images/logo_square.png';
 import { exit, EXIT_SUPPORTED } from '@/bridge/exit';
@@ -64,6 +65,7 @@ type InitialStepProps = {
 };
 
 const InitialStep = ({ toNextStep }: InitialStepProps) => {
+  const navigate = useNavigate();
   return (
     <>
       <AlertDialogHeader>
@@ -86,6 +88,9 @@ const InitialStep = ({ toNextStep }: InitialStepProps) => {
         <AlertDialogDescription>{t('setup.thisOnlyHappensOnce')}</AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogFooter>
+        <Button variant="outline" onClick={() => void navigate('/monitor')}>
+          {t('monitor.title')}
+        </Button>
         {EXIT_SUPPORTED && (
           <AlertDialogCancel onClick={() => void exit()}>{t('setup.exit')}</AlertDialogCancel>
         )}

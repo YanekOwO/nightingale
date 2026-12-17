@@ -145,9 +145,9 @@ type LyricsHorizontalPosition = NonNullable<AppConfig['lyrics_horizontal_positio
 type LyricsRomanizationMode = NonNullable<AppConfig['lyrics_romanization_mode']>;
 
 const verticalClass: Record<LyricsVerticalPosition, string> = {
-  bottom: 'top-[8rem] bottom-[calc(2rem+env(safe-area-inset-bottom))] justify-end sm:bottom-[60px]',
-  center: 'inset-y-[6rem] justify-center',
-  top: 'top-[calc(2rem+env(safe-area-inset-top))] bottom-[10rem] justify-start overflow-visible sm:top-[60px]',
+  bottom: 'inset-y-0 justify-end',
+  center: 'inset-y-0 justify-center',
+  top: 'inset-y-0 justify-start',
 };
 
 const horizontalItemsClass: Record<LyricsHorizontalPosition, string> = {
@@ -163,7 +163,7 @@ const horizontalTextClass: Record<LyricsHorizontalPosition, string> = {
 };
 
 const COUNTDOWN_CLASS =
-  'absolute -top-12 left-2 z-10 flex size-10 items-center justify-center rounded-full bg-black/40 text-[1rem] font-bold text-white sm:-left-9 sm:-top-9';
+  'absolute right-0 top-0 z-10 flex size-8 items-center justify-center rounded-full bg-black/80 text-sm font-bold text-white';
 
 const lineClass = (
   hasReading: boolean,

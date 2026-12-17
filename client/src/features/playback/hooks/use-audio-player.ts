@@ -14,7 +14,8 @@ import type { PlaybackAdapter } from '@/bridge/playback';
 import { playbackAdapter } from '@/bridge/playback';
 import { t } from '@/i18n';
 
-export type TimeSubscriber = (time: number) => void;
+export type PlaybackTimeEvent = 'tick' | 'seek' | 'pause';
+export type TimeSubscriber = (time: number, event: PlaybackTimeEvent) => void;
 
 type InitialVolumes = {
   guide: number;
@@ -42,7 +43,6 @@ export type AudioPlayer = {
   setMasterVolume: (v: number) => void;
   cleanup: () => void;
   getVocalsBuffer: () => AudioBuffer | null;
-  getScoringBuffer: () => AudioBuffer | null;
   getAudioContext: () => AudioContext | null;
 };
 
@@ -82,11 +82,6 @@ export function useAudioPlayer(
 
   const getVocalsBuffer = useCallback(() => vocalsBufRef.current, []);
 
-  const getScoringBuffer = useCallback(
-    () => vocalsBufRef.current ?? instrumentalBufRef.current,
-    [],
-  );
-
   const getAudioContext = useCallback(() => ctxRef.current, []);
 
   const getCurrentTime = useCallback(() => {
@@ -106,9 +101,9 @@ export function useAudioPlayer(
     };
   }, []);
 
-  const notifySubscribers = useCallback((currentTime: number) => {
+  const notifySubscribers = useCallback((currentTime: number, event: PlaybackTimeEvent) => {
     for (const fn of subscribersRef.current) {
-      fn(currentTime);
+      fn(currentTime, event);
     }
   }, []);
 
@@ -298,7 +293,7 @@ export function useAudioPlayer(
         if (now - lastNotify >= NOTIFY_INTERVAL) {
           lastNotify = now;
           for (const fn of subscribersRef.current) {
-            fn(currentTime);
+            fn(currentTime, 'tick');
           }
         }
       }
@@ -335,9 +330,11 @@ export function useAudioPlayer(
       startOffsetRef.current += ctx.currentTime - startContextTimeRef.current;
     }
 
+    currentTimeRef.current = startOffsetRef.current;
     stopSources();
+    notifySubscribers(currentTimeRef.current, 'pause');
     setIsPlaying(false);
-  }, [stopSources]);
+  }, [notifySubscribers, stopSources]);
 
   const resume = useCallback(() => {
     startSources(startOffsetRef.current);
@@ -358,7 +355,7 @@ export function useAudioPlayer(
         setIsPlaying(true);
       }
 
-      notifySubscribers(time);
+      notifySubscribers(time, 'seek');
       setIsFinished(false);
     },
     [stopSources, startSources, notifySubscribers],
@@ -415,7 +412,6 @@ export function useAudioPlayer(
       setMasterVolume,
       cleanup,
       getVocalsBuffer,
-      getScoringBuffer,
       getAudioContext,
     }),
     [
@@ -437,7 +433,6 @@ export function useAudioPlayer(
       setMasterVolume,
       cleanup,
       getVocalsBuffer,
-      getScoringBuffer,
       getAudioContext,
     ],
   );

@@ -185,40 +185,32 @@ const listDevices = async (_combineChannels: boolean): Promise<MicrophoneInfo[]>
 };
 
 const findDeviceId = async (preferred: string | null): Promise<string | undefined> => {
-  if (typeof preferred !== 'string' || preferred === '' || typeof navigator === 'undefined') {
+  if (preferred === null || preferred === '') {
     return undefined;
   }
-  try {
-    const devices = await navigator.mediaDevices.enumerateDevices();
-    const match = devices.find(
-      (d) => d.kind === 'audioinput' && (d.label === preferred || d.deviceId === preferred),
-    );
-    return match?.deviceId;
-  } catch {
-    return undefined;
+  const mediaDevices = browserMediaDevices();
+  if (!mediaDevices) {
+    throw new Error(t('settings.microphone.discoveryUnavailable'));
   }
+  await ensureMicrophoneAccess(mediaDevices);
+  const devices = await mediaDevices.enumerateDevices();
+  const match = devices.find(
+    (device) =>
+      device.kind === 'audioinput' && (device.label === preferred || device.deviceId === preferred),
+  );
+  if (!match || match.deviceId === '') {
+    throw new Error(t('microphone.selectedUnavailable'));
+  }
+  return match.deviceId;
 };
 
-const startCaptureInternal = async (
+async function connectCapture(
   captureId: string,
-  preferred: string | null,
+  stream: MediaStream,
+  context: AudioContext,
   options: MicCaptureOptions,
-): Promise<string> => {
-  teardown(captureId);
-
-  const deviceId = await findDeviceId(preferred);
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: {
-      deviceId: typeof deviceId === 'string' && deviceId !== '' ? { exact: deviceId } : undefined,
-      echoCancellation: false,
-      noiseSuppression: false,
-      autoGainControl: false,
-    },
-  });
-
-  const context = new AudioContext();
+): Promise<ActiveCapture> {
   await context.audioWorklet.addModule(ensureWorkletUrl());
-
   const source = context.createMediaStreamSource(stream);
   const node = new AudioWorkletNode(context, 'nightingale-mic-processor', {
     numberOfInputs: 1,
@@ -227,19 +219,14 @@ const startCaptureInternal = async (
   });
 
   const onMessage = (event: MessageEvent<Float32Array>): void => {
-    const samples = event.data;
     const frame: MicSampleFrame = {
       sample_rate: context.sampleRate,
-      // `MicSampleFrame.samples` is generated as `Array<number>` (ts-rs);
-      // copy into a real Array so consumers reading `.length` / `[i]` don't
-      // depend on Float32Array's surface.
-      samples: Array.from(samples),
+      samples: Array.from(event.data),
     };
     dispatchMicFrame(captureId, frame);
   };
   node.port.addEventListener('message', onMessage);
   node.port.start();
-
   source.connect(node);
 
   liveMonitorGain = initialMonitorGain();
@@ -249,20 +236,62 @@ const startCaptureInternal = async (
     monitorGain.gain.value = liveMonitorGain;
     source.connect(monitorGain).connect(context.destination);
   }
+  return { context, source, node, onMessage, stream, monitorGain, emitAudio: options.emit_audio };
+}
 
-  activeCaptures.set(captureId, {
-    context,
-    source,
-    node,
-    onMessage,
-    stream,
-    monitorGain,
-    emitAudio: options.emit_audio,
+async function releaseFailedCapture(
+  stream: MediaStream,
+  context: AudioContext | null,
+): Promise<void> {
+  for (const track of stream.getTracks()) {
+    track.stop();
+  }
+  if (context !== null && context.state !== 'closed') {
+    await context.close();
+  }
+}
+
+const startCaptureInternal = async (
+  captureId: string,
+  preferred: string | null,
+  options: MicCaptureOptions,
+): Promise<string> => {
+  teardown(captureId);
+  const mediaDevices = browserMediaDevices();
+  if (!mediaDevices) {
+    throw new Error(t('settings.microphone.discoveryUnavailable'));
+  }
+  const deviceId = await findDeviceId(preferred);
+  const stream = await mediaDevices.getUserMedia({
+    audio: {
+      deviceId: deviceId === undefined ? undefined : { exact: deviceId },
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+    },
   });
 
-  const track = stream.getAudioTracks()[0];
+  let context: AudioContext | null = null;
+  try {
+    context = new AudioContext();
+    const capture = await connectCapture(captureId, stream, context, options);
+    activeCaptures.set(captureId, capture);
+  } catch (error) {
+    try {
+      await releaseFailedCapture(stream, context);
+    } catch (cleanupError) {
+      throw new AggregateError(
+        [error, cleanupError],
+        error instanceof Error ? error.message : String(error),
+        { cause: cleanupError },
+      );
+    }
+    throw error;
+  }
+  const track = stream.getAudioTracks().at(0);
   return (
-    [track.label, preferred].find((label) => typeof label === 'string' && label !== '') ?? 'default'
+    [track?.label, preferred].find((label) => typeof label === 'string' && label !== '') ??
+    'default'
   );
 };
 

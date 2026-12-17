@@ -57,7 +57,7 @@ const SkipButton = forwardRef<HTMLButtonElement, { label: string; onClick: () =>
   ),
 );
 
-const NOTE_BASE_CLASS = `pointer-events-none absolute z-20 text-[0.6rem] text-white/30`;
+const NOTE_BASE_CLASS = `text-[0.6rem] text-white/60`;
 const HUD_SELECT_CLASS =
   'w-full border-white/25 bg-white/10 text-white/80 hover:bg-white/15 [&_svg]:text-white/50';
 const OFF_MIC = 'off';
@@ -358,7 +358,7 @@ function SettingsToggle({ view, onToggle }: { view: SettingsView; onToggle: () =
       title={t('playback.hud.settings')}
       onClick={onToggle}
       className={cn(
-        'flex items-center gap-1 self-end text-xs text-white/40 transition-colors hover:text-white/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f3ead7]',
+        'flex items-center gap-1 self-end text-xs text-white/70 [@media(any-pointer:coarse)]:min-h-11 transition-colors hover:text-white/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f3ead7]',
         view !== 'hidden' && 'mt-1',
       )}
     >
@@ -389,11 +389,11 @@ function HudSettings({
   const { theme, themes, videoFlavor } = usePlaybackThemeState();
 
   return (
-    <div className="mt-2 hidden flex-col sm:flex">
+    <div className="flex max-w-full flex-col">
       {view !== 'hidden' && (
         <div
           className={cn(
-            'flex flex-col',
+            'flex max-w-full flex-col [overflow-wrap:anywhere]',
             settingsWidthClass(showShortcuts),
             view === 'expanded' ? 'gap-2' : 'gap-1',
           )}
@@ -426,73 +426,19 @@ function HudSettings({
   );
 }
 
-type PlaybackHudPosition = 'top' | 'bottom';
-
-function Disclaimer({
-  source,
-  position,
-  noStems,
-  micActive,
-}: {
-  source: string;
-  position: PlaybackHudPosition;
-  noStems: boolean;
-  micActive: boolean;
-}) {
-  // No stems means we score against the original mix, so pitch scoring suffers.
-  if (noStems && micActive) {
-    return (
-      <DisclaimerNote position={position}>
-        {t('playback.playbackHud.originalMixIsUsedSoDescription')}
-      </DisclaimerNote>
-    );
-  }
-
-  // USDX and provided LRC timings are authored, not AI-generated.
+function Disclaimer({ source }: { source: string }) {
   if (source === 'usdx' || source === 'lrc') {
     return null;
   }
-
-  const text =
-    source === 'lyrics'
-      ? t('playback.hud.aiTimingDisclaimer')
-      : t('playback.hud.aiLyricsTimingDisclaimer');
-
-  return <DisclaimerNote position={position}>{text}</DisclaimerNote>;
-}
-
-function DisclaimerNote({
-  position,
-  children,
-}: {
-  position: PlaybackHudPosition;
-  children: ReactNode;
-}) {
   return (
-    <p
-      className={`${NOTE_BASE_CLASS} ${notePositionClass(position)} left-1/2 -translate-x-1/2 whitespace-nowrap text-center`}
-    >
-      {children}
+    <p className={NOTE_BASE_CLASS}>
+      {t(
+        source === 'lyrics'
+          ? 'playback.hud.aiTimingDisclaimer'
+          : 'playback.hud.aiLyricsTimingDisclaimer',
+      )}
     </p>
   );
-}
-
-function notePositionClass(hudPosition: PlaybackHudPosition): string {
-  return hudPosition === 'bottom' ? 'top-2' : 'bottom-2';
-}
-
-function hudPositionClass(position: PlaybackHudPosition): string {
-  return position === 'bottom'
-    ? 'bottom-[calc(2rem+env(safe-area-inset-bottom))] items-end md:bottom-3'
-    : 'top-[4.25rem] items-start md:top-3';
-}
-
-function windowControlsOffsetClass(position: PlaybackHudPosition, windowControls: boolean): string {
-  return windowControls && position === 'top' ? 'md:pt-9' : '';
-}
-
-function creditPositionClass(position: PlaybackHudPosition, windowControls: boolean): string {
-  return windowControls && position === 'bottom' ? 'top-12' : notePositionClass(position);
 }
 
 const scoreTextClass = (score: number | null): string =>
@@ -508,7 +454,7 @@ function PlayerScore({
   return (
     <div className="flex flex-col items-end gap-0.5">
       <LiveStars score={player.pitchScore} size="sm" />
-      <span className={`whitespace-nowrap ${scoreTextClass(player.pitchScore)}`}>
+      <span className={`max-w-44 truncate ${scoreTextClass(player.pitchScore)}`}>
         {playerDisplayName(player, players)}: {player.pitchScore ?? '--'}
       </span>
     </div>
@@ -545,34 +491,17 @@ type PlaybackHudProps = {
   title: string;
   artist: string;
   config: AppConfig | null;
-  position?: PlaybackHudPosition;
-  windowControls?: boolean;
 };
 
-function PlaybackHudImpl({
-  title,
-  artist,
-  config,
-  position = 'top',
-  windowControls = false,
-}: PlaybackHudProps) {
+function PlaybackHudImpl({ title, artist, config }: PlaybackHudProps) {
   useTranslation();
-  const { duration, guideAvailable, paused } = usePlaybackTransportState();
+  const { duration, paused } = usePlaybackTransportState();
   const { subscribe, getCurrentTime, handlePause, handleContinue } = usePlaybackTransportActions();
-  const { theme, themes, videoFlavor } = usePlaybackThemeState();
+  const { theme } = usePlaybackThemeState();
   const { firstSegmentStart, lastSegmentEnd, introSkipLeadSec, segments, transcriptSource } =
     usePlaybackTranscriptState();
   const { handleSkipIntro, handleSkipOutro } = usePlaybackTranscriptActions();
-  const {
-    devices,
-    selectedMicId,
-    pitchScore,
-    micUserEnabled,
-    micName,
-    micMonitorUserEnabled,
-    multiplayer,
-    players,
-  } = usePlaybackMicState();
+  const { pitchScore, multiplayer, players, reference } = usePlaybackMicState();
 
   const skipIntroRef = useRef<HTMLButtonElement>(null);
   const skipOutroRef = useRef<HTMLButtonElement>(null);
@@ -581,7 +510,6 @@ function PlaybackHudImpl({
 
   const showPixabayCredit = isPixabayTheme(theme);
   const hasTouch = useHasTouchInput();
-  const showShortcuts = !hasTouch;
 
   // Update playback text without triggering React renders every frame.
   useEffect(() => {
@@ -620,17 +548,10 @@ function PlaybackHudImpl({
     });
   }, [subscribe, getCurrentTime, firstSegmentStart, introSkipLeadSec, lastSegmentEnd, segments]);
 
-  const hudPosition = hudPositionClass(position);
-  const rightHudOffset = windowControlsOffsetClass(position, windowControls);
-  const rightHudFlowClass = position === 'bottom' ? 'flex-col-reverse' : 'flex-col';
-  const skipButtonsClass = position === 'bottom' ? 'mb-2' : 'mt-2';
-
   return (
-    <>
-      <div
-        className={`pointer-events-auto absolute inset-x-0 z-20 flex justify-between gap-3 px-3 md:px-4 ${hudPosition}`}
-      >
-        <div className="flex w-[70vw] min-w-0 max-w-80 flex-col sm:max-w-[48%] lg:max-w-96">
+    <div data-nav-passthrough className="relative shrink-0">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-1 basis-64 flex-col">
           <h1 className="line-clamp-2 [overflow-wrap:anywhere] text-base leading-tight text-white md:text-[1.375rem]">
             {title}
           </h1>
@@ -649,7 +570,7 @@ function PlaybackHudImpl({
             className="truncate text-xs font-medium text-white/60 md:text-sm"
             style={{ display: 'none' }}
           />
-          <div className={`flex gap-2 ${skipButtonsClass}`}>
+          <div className="mt-1 flex gap-2">
             <SkipButton
               ref={skipIntroRef}
               label={t('playback.playbackHud.skipIntro')}
@@ -663,53 +584,31 @@ function PlaybackHudImpl({
           </div>
         </div>
 
-        <div className={`flex min-w-0 items-end ${rightHudFlowClass} ${rightHudOffset}`}>
-          <div className={`flex ${rightHudFlowClass}`}>
-            {multiplayer ? (
-              <MultiplayerScores players={players} />
-            ) : (
-              <div className="flex flex-col items-end gap-0.5">
-                <LiveStars score={pitchScore} />
-                <div className={scoreTextClass(pitchScore)}>{pitchScore ?? '--'}</div>
-              </div>
-            )}
-            <div className="my-1.5 hidden h-px w-full bg-white/20 sm:block" aria-hidden="true" />
-          </div>
-          <HudSettings config={config} showShortcuts={showShortcuts} />
-          <div className="mt-2 flex w-[min(14rem,80vw)] flex-col gap-2 sm:hidden">
-            <PlaybackVolumeControl config={config} showShortcuts={false} expanded />
-            <SettingsInfo
-              devices={devices}
-              selectedMicId={selectedMicId}
-              micUserEnabled={micUserEnabled}
-              micName={micName}
-              micMonitorUserEnabled={micMonitorUserEnabled}
-              multiplayer={multiplayer}
-              themes={themes}
-              theme={theme}
-              videoFlavor={videoFlavor}
-              showShortcuts={false}
-              expanded
-            />
-          </div>
+        <div className="ml-auto flex max-w-full flex-wrap items-start justify-end gap-3 sm:flex-col sm:items-end lg:flex-row lg:items-start">
+          {reference.status === 'available' ? (
+            <div className="flex max-w-full flex-col">
+              {multiplayer ? (
+                <MultiplayerScores players={players} />
+              ) : (
+                <div className="flex flex-col items-end gap-0.5">
+                  <LiveStars score={pitchScore} />
+                  <div className={scoreTextClass(pitchScore)}>{pitchScore ?? '--'}</div>
+                </div>
+              )}
+            </div>
+          ) : null}
+          <HudSettings config={config} showShortcuts={!hasTouch} />
         </div>
       </div>
 
       {showPixabayCredit && (
-        <p
-          className={`${NOTE_BASE_CLASS} ${creditPositionClass(position, windowControls)} right-4`}
-        >
+        <p className={`${NOTE_BASE_CLASS} text-right`}>
           {t('playback.playbackHud.videosByPixabay')}
         </p>
       )}
 
-      <Disclaimer
-        source={transcriptSource}
-        position={position}
-        noStems={!guideAvailable}
-        micActive={micUserEnabled}
-      />
-    </>
+      <Disclaimer source={transcriptSource} />
+    </div>
   );
 }
 

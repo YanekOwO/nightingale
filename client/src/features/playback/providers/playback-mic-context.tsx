@@ -14,13 +14,14 @@ import type { PlaybackPlayer } from '@/bridge/playback-session';
 import { useMicCapture, useMicPitch } from '@/features/microphone/hooks/use-mic-pitch';
 import { useMicReactive, type MicReactiveRef } from '@/features/microphone/hooks/use-mic-reactive';
 import { useMicDevices, type MicDevice } from '@/features/microphone/queries/use-mic-devices';
+import type { PitchMeasurement, PitchPoint, PitchReference } from '@/features/pitch/types';
+import { useReferencePitch } from '@/features/pitch/use-reference-pitch';
 import {
   usePitchScoring,
   type PitchScoringSource,
 } from '@/features/playback/hooks/use-pitch-scoring';
 import { usePlaybackConfigPersist } from '@/features/playback/hooks/use-playback-config-persist';
 import { DEFAULT_MIC_LATENCY_COMPENSATION_SEC } from '@/features/playback/lib/pitch/constants';
-import type { PitchSeries } from '@/features/playback/lib/pitch/state';
 import { t } from '@/i18n';
 import { defaultPlayerColor, type PlayerColor } from '@/shared/player-colors';
 import type { AppConfig } from '@/types/AppConfig';
@@ -37,8 +38,10 @@ export type PlaybackPlayerMicState = {
   color: PlayerColor;
   micName: string;
   pitchScore: number | null;
-  rawScore: number;
-  series: PitchSeries;
+  rawScore: number | null;
+  monitorPoints: readonly PitchPoint[];
+  measurement: PitchMeasurement | null;
+  currentTimeSec: number;
   micCaptureActive: boolean;
   micPitchActive: boolean;
   micReady: boolean;
@@ -46,6 +49,7 @@ export type PlaybackPlayerMicState = {
 };
 
 export type PlaybackMicState = {
+  reference: PitchReference;
   multiplayer: boolean;
   players: PlaybackPlayerMicState[];
   devices: readonly MicDevice[];
@@ -54,8 +58,10 @@ export type PlaybackMicState = {
   selectedMicId: string | null;
   micName: string;
   pitchScore: number | null;
-  rawScore: number;
-  series: PitchSeries;
+  rawScore: number | null;
+  monitorPoints: readonly PitchPoint[];
+  measurement: PitchMeasurement | null;
+  currentTimeSec: number;
   micCaptureActive: boolean;
   micPitchActive: boolean;
   micReady: boolean;
@@ -189,14 +195,16 @@ function usePlayerMic({
     options: captureOptions,
   });
   const {
-    latestPitch,
+    measurement,
+    session: captureSession,
     active: micPitchActive,
     error: micPitchError,
-  } = useMicPitch(player.id, shouldTrackPitch);
-  const { series, score } = usePitchScoring(
+  } = useMicPitch(player.id, shouldTrackPitch && micCaptureActive, player.microphoneId);
+  const { monitorPoints, currentTimeSec, score } = usePitchScoring(
     { ...source, isReady: source.isReady && player.present },
-    latestPitch,
+    measurement,
     latencySec,
+    captureSession,
   );
   const micReady = micCaptureActive && micPitchActive;
 
@@ -205,7 +213,9 @@ function usePlayerMic({
     micName: '',
     pitchScore: micReady ? score : null,
     rawScore: score,
-    series,
+    monitorPoints,
+    measurement,
+    currentTimeSec,
     micCaptureActive,
     micPitchActive,
     micReady,
@@ -223,7 +233,9 @@ function namePlayer(player: InternalPlayerMicState, devices: readonly MicDevice[
     micName: device?.label ?? player.microphoneId ?? t('settings.microphone.default'),
     pitchScore: player.pitchScore,
     rawScore: player.rawScore,
-    series: player.series,
+    monitorPoints: player.monitorPoints,
+    measurement: player.measurement,
+    currentTimeSec: player.currentTimeSec,
     micCaptureActive: player.micCaptureActive,
     micPitchActive: player.micPitchActive,
     micReady: player.micReady,
@@ -238,6 +250,7 @@ function errorPrefix(multiplayer: boolean, index: number): string {
 }
 
 type MicStateInput = {
+  reference: PitchReference;
   multiplayer: boolean;
   players: PlaybackPlayerMicState[];
   devices: readonly MicDevice[];
@@ -250,6 +263,7 @@ function micState(input: MicStateInput): PlaybackMicState {
   const { multiplayer, players, primary } = input;
   if (multiplayer) {
     return {
+      reference: input.reference,
       multiplayer,
       players,
       devices: input.devices,
@@ -259,13 +273,16 @@ function micState(input: MicStateInput): PlaybackMicState {
       micName: primary.micName,
       pitchScore: primary.pitchScore,
       rawScore: primary.rawScore,
-      series: primary.series,
+      monitorPoints: primary.monitorPoints,
+      measurement: primary.measurement,
+      currentTimeSec: primary.currentTimeSec,
       micCaptureActive: primary.micCaptureActive,
       micPitchActive: primary.micPitchActive,
       micReady: primary.micReady,
     };
   }
   return {
+    reference: input.reference,
     multiplayer,
     players,
     devices: input.devices,
@@ -275,7 +292,9 @@ function micState(input: MicStateInput): PlaybackMicState {
     micName: primary.micName,
     pitchScore: primary.pitchScore,
     rawScore: primary.rawScore,
-    series: primary.series,
+    monitorPoints: primary.monitorPoints,
+    measurement: primary.measurement,
+    currentTimeSec: primary.currentTimeSec,
     micCaptureActive: primary.micCaptureActive,
     micPitchActive: primary.micPitchActive,
     micReady: primary.micReady,
@@ -284,8 +303,9 @@ function micState(input: MicStateInput): PlaybackMicState {
 
 export function PlaybackMicProvider({ config, players, children }: PlaybackMicProviderProps) {
   const sessionPlayers = players ?? EMPTY_PLAYERS;
-  const { isReady, isPlaying, paused, duration } = usePlaybackTransportState();
-  const { subscribe, getScoringBuffer } = usePlaybackTransportActions();
+  const { isReady, isPlaying, paused } = usePlaybackTransportState();
+  const { subscribe, getCurrentTime, getVocalsBuffer } = usePlaybackTransportActions();
+  const reference = useReferencePitch(isReady, getVocalsBuffer);
   const persistConfig = usePlaybackConfigPersist(config);
   const multiplayer = sessionPlayers.length > 0;
   const [micUserEnabled, setMicUserEnabled] = useState(config?.mic_active ?? true);
@@ -301,8 +321,8 @@ export function PlaybackMicProvider({ config, players, children }: PlaybackMicPr
     micMonitorUserEnabled,
   );
   const source = useMemo<PitchScoringSource>(
-    () => ({ isReady, duration, getReferenceBuffer: getScoringBuffer, subscribe }),
-    [duration, getScoringBuffer, isReady, subscribe],
+    () => ({ isReady, reference, getCurrentTime, subscribe }),
+    [getCurrentTime, isReady, reference, subscribe],
   );
   const configs = playerConfigs(sessionPlayers, selectedMicId);
   const latencySec = latencyCompensation(config);
@@ -397,6 +417,7 @@ export function PlaybackMicProvider({ config, players, children }: PlaybackMicPr
   const stateValue = useMemo(
     () =>
       micState({
+        reference,
         multiplayer,
         players: namedPlayers,
         devices: micDevices,
@@ -404,7 +425,15 @@ export function PlaybackMicProvider({ config, players, children }: PlaybackMicPr
         micUserEnabled,
         micMonitorUserEnabled,
       }),
-    [micDevices, micMonitorUserEnabled, micUserEnabled, multiplayer, namedPlayers, primary],
+    [
+      micDevices,
+      micMonitorUserEnabled,
+      micUserEnabled,
+      multiplayer,
+      namedPlayers,
+      primary,
+      reference,
+    ],
   );
   const actionsValue = useMemo<PlaybackMicActions>(
     () => ({ reactiveRef, handleToggleMic, handleCycleMic, handleToggleMicMonitor, selectMic }),

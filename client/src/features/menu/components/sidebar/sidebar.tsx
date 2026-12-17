@@ -12,11 +12,13 @@ import { useLatestRef } from '@/shared/hooks/use-latest-ref';
 import { Actions } from './actions';
 import { Header } from './header';
 import { MainNavigation } from './main-navigation';
+import { MonitorLink } from './monitor-link';
 import { Stats } from './stats';
 
 const REMOTE_SLOT_INDEX = 0;
 const THEME_SLOT_INDEX = REMOTE_SLOT_INDEX + 1;
-const FOLDER_SLOT_INDEX = THEME_SLOT_INDEX + 1;
+const MONITOR_SLOT_INDEX = THEME_SLOT_INDEX + 1;
+const FOLDER_SLOT_INDEX = MONITOR_SLOT_INDEX + 1;
 const MAIN_NAV_BASE_INDEX = FOLDER_SLOT_INDEX + 1;
 
 type SidebarCallback = () => void;
@@ -29,6 +31,7 @@ export const Sidebar = ({ children }: PropsWithChildren<{}>) => {
   const focusRef = useLatestRef(focus);
   const remoteCallbackRef = useRef<SidebarCallback | null>(null);
   const themeCallbackRef = useRef<SidebarCallback | null>(null);
+  const monitorCallbackRef = useRef<SidebarCallback | null>(null);
   const folderCallbackRef = useRef<SidebarSubCallback | null>(null);
   const cacheCallbackRef = useRef<SidebarSubCallback | null>(null);
   const actionsCallbackRef = useRef<SidebarCallback | null>(null);
@@ -43,6 +46,10 @@ export const Sidebar = ({ children }: PropsWithChildren<{}>) => {
 
   const registerThemeCallback = useCallback((callback: (() => void) | null) => {
     themeCallbackRef.current = callback;
+  }, []);
+
+  const registerMonitorCallback = useCallback((callback: (() => void) | null) => {
+    monitorCallbackRef.current = callback;
   }, []);
 
   const registerMainNavigationCallbacks = useCallback((callbacks: SidebarCallback[]) => {
@@ -65,6 +72,7 @@ export const Sidebar = ({ children }: PropsWithChildren<{}>) => {
     () => [
       () => remoteCallbackRef.current?.(),
       () => themeCallbackRef.current?.(),
+      () => monitorCallbackRef.current?.(),
       () => folderCallbackRef.current?.(focusRef.current.sidebarSubIndex),
       ...mainNavigationCallbacks,
       () => cacheCallbackRef.current?.(focusRef.current.sidebarSubIndex),
@@ -104,6 +112,11 @@ export const Sidebar = ({ children }: PropsWithChildren<{}>) => {
           registerRemoteCallback={registerRemoteCallback}
           themeIndex={THEME_SLOT_INDEX}
           registerThemeCallback={registerThemeCallback}
+        />
+
+        <MonitorLink
+          focusedSidebarIndex={MONITOR_SLOT_INDEX}
+          registerCallback={registerMonitorCallback}
         />
 
         <MainNavigation

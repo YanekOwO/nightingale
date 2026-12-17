@@ -22,6 +22,7 @@ Nightingale supports keyboard, gamepad, and touch input. The UI adapts to your i
 | Exit to menu | Escape | B (East) |
 | Toggle guide vocals | G | — |
 | Guide volume up/down | + / - | — |
+| Master volume down/up | `[` / `]` | — |
 | Cycle background theme | T | — |
 | Cycle video flavor | F | — |
 | Toggle microphone | M | — |
@@ -36,11 +37,17 @@ While a song is playing, Nightingale requests a screen wake lock so the display 
 
 ### Transport controls
 
-Every playback screen also has a seek bar with four jump buttons: previous lyric line, back one second, forward one second, and next lyric line. Dragging the bar previews the position, and the song moves there when you let go. Jumping back rewinds the pitch graph and removes the score you earned after the new position, so re-singing a line is scored once.
+Every playback screen also has a seek bar with four jump buttons: previous lyric line, back one second, forward one second, and next lyric line. Dragging the bar previews the position, and the song moves there when you let go. Jumping back rewinds the piano roll and removes the score you earned after the new position, so re-singing a line is scored once.
 
 On touch screens the bar and buttons grow to finger-sized targets. On the phone queue page the same controls appear, but they drive the host's playback instead of the phone's.
 
-Key and tempo are adjusted from the song details sidebar after a song has been analyzed. Playback mode, master volume, lyric placement and scale, pitch-graph scale, CJK romanization, preferred microphone, mic latency compensation, and analysis defaults live in **Settings**.
+Key and tempo are adjusted from the song details sidebar after a song has been analyzed. Playback mode, master volume, lyric placement and scale, piano roll detail scale, CJK romanization, preferred microphone, mic latency compensation, and analysis defaults live in **Settings**.
+
+### Piano roll
+
+Use the controls above the piano roll to change the time window or shift the visible range by an octave. The shaded notes show the vocal reference and the solid lines follow each singer. Without a vocal reference, you can still see your pitch, but the song is not scored.
+
+Open **Vocal monitor** from the sidebar to practice without playing a song.
 
 ## Multiplayer
 

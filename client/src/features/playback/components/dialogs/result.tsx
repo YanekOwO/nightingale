@@ -42,7 +42,7 @@ const EMPTY_RESULT: PlaybackPlayerResult = {
   id: 'solo',
   profile: null,
   color: defaultPlayerColor(0),
-  score: 0,
+  score: null,
 };
 
 type Props = {
@@ -61,7 +61,13 @@ type Props = {
 const resultDialogWidth = (multiplayer: boolean): string =>
   multiplayer ? 'sm:max-w-md' : 'sm:max-w-sm';
 
-function MultiplayerResults({ results }: { results: PlaybackPlayerResult[] }) {
+type ScoredPlayerResult = PlaybackPlayerResult & { score: number };
+
+function hasScore(result: PlaybackPlayerResult): result is ScoredPlayerResult {
+  return result.score !== null;
+}
+
+function MultiplayerResults({ results }: { results: ScoredPlayerResult[] }) {
   return (
     <Table aria-label={t('playback.dialogs.result.multiplayerResults')}>
       <TableHeader>
@@ -107,7 +113,7 @@ function MultiplayerResults({ results }: { results: PlaybackPlayerResult[] }) {
   );
 }
 
-function SoloResults({ result, board }: { result: PlaybackPlayerResult; board: ScoreRecord[] }) {
+function SoloResults({ result, board }: { result: ScoredPlayerResult; board: ScoreRecord[] }) {
   return (
     <>
       <div className="flex flex-col items-center gap-1">
@@ -468,6 +474,7 @@ export const ResultDialog = ({
   const multiplayer = results.length > 1;
   const soloResult = results.at(0) ?? EMPTY_RESULT;
   const board = topScoresForSong(scores, song.file_hash, TOP_LIMIT);
+  const scoredResults = results.filter(hasScore);
 
   return (
     <Dialog open={open} modal>
@@ -483,11 +490,17 @@ export const ResultDialog = ({
             <DialogDescription className="text-sm">{song.artist}</DialogDescription>
           </DialogHeader>
 
-          {multiplayer ? (
-            <MultiplayerResults results={results} />
-          ) : (
+          {scoredResults.length === 0 ? (
+            <p className="text-center text-sm text-muted-foreground">
+              {t('playback.result.referenceUnavailable')}
+            </p>
+          ) : null}
+          {multiplayer && scoredResults.length > 0 ? (
+            <MultiplayerResults results={scoredResults} />
+          ) : null}
+          {!multiplayer && hasScore(soloResult) ? (
             <SoloResults result={soloResult} board={board} />
-          )}
+          ) : null}
 
           <ResultActions
             open={open}

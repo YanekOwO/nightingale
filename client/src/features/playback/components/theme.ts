@@ -143,7 +143,3 @@ export function nextThemeKey(themes: readonly PlaybackTheme[], current: string):
 export function isPixabayTheme(theme: PlaybackTheme): boolean {
   return theme.kind === 'pixabay';
 }
-
-export function isPitchGuideTheme(theme: PlaybackTheme): boolean {
-  return theme.kind === 'shader' && theme.id === PITCH_GUIDE_SHADER_ID;
-}

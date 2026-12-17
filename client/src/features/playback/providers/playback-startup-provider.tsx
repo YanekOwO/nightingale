@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 
 import { themeKey } from '@/features/playback/components/theme';
 
+import { usePlaybackMicState } from './playback-mic-context';
 import {
   PlaybackStartupActionsContext,
   PlaybackStartupStateContext,
@@ -16,6 +17,8 @@ import {
 } from './playback-transport-context';
 
 export function PlaybackStartupProvider({ children }: { children: ReactNode }) {
+  const { reference } = usePlaybackMicState();
+  const referenceReady = reference.status !== 'loading';
   const { isReady: audioReady } = usePlaybackTransportState();
   const { startPlayback } = usePlaybackTransportActions();
   const { isReady: transcriptReady } = usePlaybackTranscriptState();
@@ -29,7 +32,13 @@ export function PlaybackStartupProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!audioReady || !transcriptReady || readyBackgroundKey !== activeThemeKey || started) {
+    if (
+      !referenceReady ||
+      !audioReady ||
+      !transcriptReady ||
+      readyBackgroundKey !== activeThemeKey ||
+      started
+    ) {
       return undefined;
     }
 
@@ -42,7 +51,7 @@ export function PlaybackStartupProvider({ children }: { children: ReactNode }) {
       cancelAnimationFrame(commitFrame);
       cancelAnimationFrame(paintFrame);
     };
-  }, [activeThemeKey, audioReady, readyBackgroundKey, started, transcriptReady]);
+  }, [activeThemeKey, audioReady, readyBackgroundKey, referenceReady, started, transcriptReady]);
 
   useEffect(() => {
     if (!started) {

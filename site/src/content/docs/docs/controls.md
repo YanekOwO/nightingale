@@ -23,6 +23,7 @@ Nightingale supports keyboard, gamepad, and touch input. The UI adapts to your i
 | Toggle guide vocals | G | — |
 | Guide volume up/down | + / - | — |
 | Master volume down/up | `[` / `]` | — |
+| Slow down/speed up | `,` / `.` | — |
 | Cycle background theme | T | — |
 | Cycle video flavor | F | — |
 | Toggle microphone | M | — |
@@ -41,7 +42,7 @@ Every playback screen also has a seek bar with four jump buttons: previous lyric
 
 On touch screens the bar and buttons grow to finger-sized targets. On the phone queue page the same controls appear, but they drive the host's playback instead of the phone's.
 
-Key and tempo are adjusted from the song details sidebar after a song has been analyzed. Playback mode, master volume, lyric placement and scale, piano roll detail scale, CJK romanization, preferred microphone, mic latency compensation, and analysis defaults live in **Settings**.
+Set the starting key and tempo from the song details sidebar after analysis. During playback, use the speed controls beside the transport to change tempo for this session while keeping your position and score. Playback mode, master volume, lyric placement and scale, piano roll detail scale, CJK romanization, preferred microphone, mic latency compensation, and analysis defaults live in **Settings**.
 
 ### Piano roll
 

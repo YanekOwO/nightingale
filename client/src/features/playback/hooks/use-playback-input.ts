@@ -12,6 +12,7 @@ import {
   usePlaybackTransportActions,
   usePlaybackTransportState,
 } from '@/features/playback/providers';
+import { usePlaybackStartupState } from '@/features/playback/providers/playback-startup-context';
 import { useLatestRef } from '@/shared/hooks/use-latest-ref';
 import type { AppConfig } from '@/types/AppConfig';
 
@@ -31,6 +32,7 @@ type KeyboardActions = {
   handleCycleMic: () => void;
   handleToggleMicMonitor: () => void;
   multiplayer: boolean;
+  changeTempo: (delta: -1 | 1) => void;
 };
 
 function handleGuideKey(key: string, actions: KeyboardActions): boolean {
@@ -97,8 +99,23 @@ function handlePauseShortcut(event: KeyboardEvent, actions: KeyboardActions): bo
   return true;
 }
 
+function handleTempoShortcut(event: KeyboardEvent, actions: KeyboardActions): boolean {
+  if (event.key !== ',' && event.key !== '.') {
+    return false;
+  }
+  if (!event.repeat && !event.shiftKey) {
+    event.preventDefault();
+    actions.changeTempo(event.key === ',' ? -1 : 1);
+  }
+  return true;
+}
+
 function handleKeyboardShortcut(event: KeyboardEvent, actions: KeyboardActions): void {
-  if (playbackShortcutBlocked(event) || handlePauseShortcut(event, actions)) {
+  if (
+    playbackShortcutBlocked(event) ||
+    handlePauseShortcut(event, actions) ||
+    handleTempoShortcut(event, actions)
+  ) {
     return;
   }
   if (actions.paused || handleGuideKey(event.key, actions) || handleMasterKey(event.key, actions)) {
@@ -144,12 +161,12 @@ function handleRollMenu(action: NavAction): boolean {
   return true;
 }
 
-function handlePianoRollInput(action: NavAction): boolean {
-  const roll = document.querySelector('[data-piano-roll]');
-  if (!roll) {
-    return false;
-  }
-  const controls = Array.from(roll.querySelectorAll<HTMLElement>('button:not([disabled])'));
+function handlePlaybackControlInput(action: NavAction): boolean {
+  const controls = Array.from(
+    document.querySelectorAll<HTMLElement>(
+      '[data-playback-tempo] button:not([disabled]), [data-piano-roll] button:not([disabled])',
+    ),
+  );
   const index = controls.findIndex((control) => control === document.activeElement);
   if (action.confirm && index >= 0) {
     controls[index].click();
@@ -170,10 +187,18 @@ function handlePianoRollInput(action: NavAction): boolean {
  * persist volume changes without coupling this hook to the config query.
  */
 export function usePlaybackInput(config: AppConfig | null, enabled = true) {
-  const { paused, isReady, guideVolume, masterVolume, guideAvailable } =
+  const { started } = usePlaybackStartupState();
+  const { paused, isPlaying, isReady, guideVolume, masterVolume, guideAvailable } =
     usePlaybackTransportState();
-  const { getCurrentTime, setGuideVolume, setMasterVolume, handlePause, handleContinue } =
-    usePlaybackTransportActions();
+  const interactive = started && (isPlaying || paused);
+  const {
+    getCurrentTime,
+    setGuideVolume,
+    setMasterVolume,
+    handlePause,
+    handleContinue,
+    changeTempo,
+  } = usePlaybackTransportActions();
   const { cycleTheme, cycleFlavor } = usePlaybackThemeActions();
   const { firstSegmentStart, lastSegmentEnd, introSkipLeadSec } = usePlaybackTranscriptState();
   const { handleSkipIntro, handleSkipOutro } = usePlaybackTranscriptActions();
@@ -208,7 +233,7 @@ export function usePlaybackInput(config: AppConfig | null, enabled = true) {
   useNavInput(
     useCallback(
       (action) => {
-        if (!enabled) {
+        if (!enabled || !interactive) {
           return;
         }
         if (!pausedRef.current && handleRollMenu(action)) {
@@ -227,7 +252,7 @@ export function usePlaybackInput(config: AppConfig | null, enabled = true) {
           return;
         }
 
-        if (handlePianoRollInput(action)) {
+        if (handlePlaybackControlInput(action)) {
           return;
         }
 
@@ -235,13 +260,12 @@ export function usePlaybackInput(config: AppConfig | null, enabled = true) {
           skipGap();
         }
       },
-      [enabled, handlePause, handleContinue, pausedRef, skipGap],
+      [enabled, handlePause, handleContinue, interactive, pausedRef, skipGap],
     ),
   );
 
-  // Keyboard-only shortcuts (G, T, F, M, N, R, +/-, [, ], Space)
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled || !interactive) {
       return undefined;
     }
     const actions: KeyboardActions = {
@@ -260,6 +284,7 @@ export function usePlaybackInput(config: AppConfig | null, enabled = true) {
       handleCycleMic,
       handleToggleMicMonitor,
       multiplayer,
+      changeTempo,
     };
     const onKeyDown = (event: KeyboardEvent) => handleKeyboardShortcut(event, actions);
 
@@ -267,6 +292,7 @@ export function usePlaybackInput(config: AppConfig | null, enabled = true) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     enabled,
+    interactive,
     paused,
     guideVolume,
     masterVolume,
@@ -282,5 +308,6 @@ export function usePlaybackInput(config: AppConfig | null, enabled = true) {
     handleCycleMic,
     handleToggleMicMonitor,
     multiplayer,
+    changeTempo,
   ]);
 }

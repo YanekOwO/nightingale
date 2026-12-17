@@ -15,6 +15,7 @@ below.
 
 ### Features
 
+- Adjust the speed during karaoke with `,` and `.` or the on-screen controls, then continue from the same point with your score intact. Speed changes apply only to the current session.
 - Follow your voice on a larger piano roll with reference notes from the separated vocals, your actual singing octave, and live tuning and input-level readings. Songs without a vocal reference now play without a score.
 - Open Vocal monitor from the sidebar to practice and watch your pitch without choosing a song.
 

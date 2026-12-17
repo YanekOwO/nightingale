@@ -31,6 +31,8 @@ import {
 import type { AppConfig } from '@/types/AppConfig';
 import type { Song } from '@/types/Song';
 
+import { usePlaybackTransportState } from './playback-transport-context';
+
 export type PlaybackThemeState = {
   theme: PlaybackTheme;
   themes: readonly PlaybackTheme[];
@@ -68,6 +70,7 @@ function resolveSourceVideoPath(
 }
 
 export function PlaybackThemeProvider({ song, config, children }: PlaybackThemeProviderProps) {
+  const { tempo } = usePlaybackTransportState();
   const fileHash = song.file_hash;
   const themes = useMemo(
     () => createPlaybackThemes(config?.custom_backgrounds ?? [], song.is_video),
@@ -149,9 +152,9 @@ export function PlaybackThemeProvider({ song, config, children }: PlaybackThemeP
       themes,
       videoFlavor: FLAVORS[flavorIndex % FLAVORS.length],
       sourceVideoPath,
-      sourceVideoTempoRatio: song.tempo,
+      sourceVideoTempoRatio: tempo,
     }),
-    [theme, themes, flavorIndex, sourceVideoPath, song.tempo],
+    [theme, themes, flavorIndex, sourceVideoPath, tempo],
   );
 
   const actionsValue = useMemo<PlaybackThemeActions>(

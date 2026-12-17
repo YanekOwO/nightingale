@@ -825,5 +825,12 @@
   "monitor.yourVoice": "Deine Stimme",
   "monitor.noSignal": "Kein Mikrofonsignal. Prüfe den Eingang oder versuche es erneut.",
   "microphone.stopError": "Das Mikrofon konnte nicht gestoppt werden: {{error}}",
-  "microphone.selectedUnavailable": "Das ausgewählte Mikrofon ist nicht verfügbar. Wähle einen anderen Eingang."
+  "microphone.selectedUnavailable": "Das ausgewählte Mikrofon ist nicht verfügbar. Wähle einen anderen Eingang.",
+  "playback.tempo.speed": "Tempo {{speed}}×",
+  "playback.tempo.slower": "Langsamer (,)",
+  "playback.tempo.faster": "Schneller (.)",
+  "playback.tempo.preparing": "Tempo wird geändert…",
+  "playback.tempo.preparingDescription": "Audio wird vorbereitet, um an derselben Stelle fortzufahren.",
+  "playback.tempo.unavailable": "Das Tempo kann für diesen Song nicht geändert werden.",
+  "playback.tempo.failed": "Tempo konnte nicht geändert werden: {{error}}"
 }

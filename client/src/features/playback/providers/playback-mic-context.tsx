@@ -249,6 +249,26 @@ function errorPrefix(multiplayer: boolean, index: number): string {
     : t('settings.microphone.label');
 }
 
+function retimeReference(reference: PitchReference, ratio: number): PitchReference {
+  if (reference.status !== 'available' || ratio === 1) {
+    return reference;
+  }
+
+  return {
+    ...reference,
+    track: {
+      ...reference.track,
+      intervalSec: reference.track.intervalSec * ratio,
+      singableTime: reference.track.singableTime * ratio,
+    },
+    notes: reference.notes.map((note) => ({
+      ...note,
+      start: note.start * ratio,
+      end: note.end * ratio,
+    })),
+  };
+}
+
 type MicStateInput = {
   reference: PitchReference;
   multiplayer: boolean;
@@ -303,9 +323,13 @@ function micState(input: MicStateInput): PlaybackMicState {
 
 export function PlaybackMicProvider({ config, players, children }: PlaybackMicProviderProps) {
   const sessionPlayers = players ?? EMPTY_PLAYERS;
-  const { isReady, isPlaying, paused } = usePlaybackTransportState();
-  const { subscribe, getCurrentTime, getVocalsBuffer } = usePlaybackTransportActions();
-  const reference = useReferencePitch(isReady, getVocalsBuffer);
+  const { isReady, isPlaying, paused, initialTempo, tempo } = usePlaybackTransportState();
+  const { subscribe, getCurrentTime, getTempo, getVocalsBuffer } = usePlaybackTransportActions();
+  const initialReference = useReferencePitch(isReady, getVocalsBuffer);
+  const reference = useMemo(
+    () => retimeReference(initialReference, initialTempo / tempo),
+    [initialReference, initialTempo, tempo],
+  );
   const persistConfig = usePlaybackConfigPersist(config);
   const multiplayer = sessionPlayers.length > 0;
   const [micUserEnabled, setMicUserEnabled] = useState(config?.mic_active ?? true);
@@ -321,8 +345,16 @@ export function PlaybackMicProvider({ config, players, children }: PlaybackMicPr
     micMonitorUserEnabled,
   );
   const source = useMemo<PitchScoringSource>(
-    () => ({ isReady, reference, getCurrentTime, subscribe }),
-    [getCurrentTime, isReady, reference, subscribe],
+    () => ({
+      isReady,
+      reference: initialReference,
+      initialTempo,
+      tempo,
+      getTempo,
+      getCurrentTime,
+      subscribe,
+    }),
+    [getCurrentTime, getTempo, initialReference, initialTempo, isReady, subscribe, tempo],
   );
   const configs = playerConfigs(sessionPlayers, selectedMicId);
   const latencySec = latencyCompensation(config);

@@ -12,9 +12,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { PlaybackAdapter } from '@/bridge/playback';
 import { playbackAdapter } from '@/bridge/playback';
+import {
+  loadPlaybackAudio,
+  type PreparedPlaybackAudio,
+} from '@/features/playback/lib/load-playback-audio';
 import { t } from '@/i18n';
+import type { AudioPaths } from '@/types/Transcript';
 
-export type PlaybackTimeEvent = 'tick' | 'seek' | 'pause';
+export type PlaybackTimeEvent = 'tick' | 'seek' | 'pause' | 'tempo';
 export type TimeSubscriber = (time: number, event: PlaybackTimeEvent) => void;
 
 type InitialVolumes = {
@@ -44,6 +49,9 @@ export type AudioPlayer = {
   cleanup: () => void;
   getVocalsBuffer: () => AudioBuffer | null;
   getAudioContext: () => AudioContext | null;
+  prepareReplacement: (paths: AudioPaths, signal: AbortSignal) => Promise<PreparedPlaybackAudio>;
+  commitReplacement: (prepared: PreparedPlaybackAudio, position: number) => boolean;
+  notifyTempoChange: () => void;
 };
 
 export function useAudioPlayer(
@@ -70,6 +78,7 @@ export function useAudioPlayer(
   const playingRef = useRef(false);
   /** Set on cleanup so async decode/start and onended ignore stale work after unmount. */
   const cancelledRef = useRef(false);
+  const loadingRef = useRef<AbortController | null>(null);
 
   const [duration, setDuration] = useState(0);
   const [isReady, setIsReady] = useState(false);
@@ -163,6 +172,7 @@ export function useAudioPlayer(
       );
 
       startOffsetRef.current = clamped;
+      currentTimeRef.current = clamped;
       startContextTimeRef.current = ctx.currentTime;
 
       instSrc.start(0, clamped);
@@ -188,7 +198,8 @@ export function useAudioPlayer(
       return undefined;
     }
 
-    let cancelled = false;
+    const controller = new AbortController();
+    loadingRef.current = controller;
 
     cancelledRef.current = false;
     playingRef.current = false;
@@ -210,7 +221,7 @@ export function useAudioPlayer(
     gainNode.connect(masterGainNode);
     vocalsGainRef.current = gainNode;
 
-    const isCancelled = () => cancelled || cancelledRef.current;
+    const isCancelled = () => controller.signal.aborted || cancelledRef.current;
 
     adapter
       .getAudioPaths(fileHash)
@@ -219,50 +230,20 @@ export function useAudioPlayer(
           return undefined;
         }
 
-        const vocalsUrl = paths.vocals;
-        setGuideAvailable(vocalsUrl !== null);
-
-        const [instData, vocData] = await Promise.all([
-          fetch(paths.instrumental).then((r) => {
-            if (!r.ok) {
-              throw new Error(t('playback.audio.instrumentalFetchError', { status: r.status }));
-            }
-
-            return r.arrayBuffer();
-          }),
-
-          vocalsUrl === null
-            ? Promise.resolve(null)
-            : fetch(vocalsUrl).then((r) => {
-                if (!r.ok) {
-                  throw new Error(t('playback.audio.vocalsFetchError', { status: r.status }));
-                }
-
-                return r.arrayBuffer();
-              }),
-        ]);
-
-        if (isCancelled()) {
-          return undefined;
-        }
-
         if (ctx.state === 'suspended') {
           await ctx.resume();
         }
-
-        const [instBuf, vocBuf] = await Promise.all([
-          ctx.decodeAudioData(instData),
-          vocData === null ? Promise.resolve(null) : ctx.decodeAudioData(vocData),
-        ]);
+        const prepared = await loadPlaybackAudio(ctx, paths, controller.signal);
 
         if (isCancelled()) {
           return undefined;
         }
 
-        instrumentalBufRef.current = instBuf;
-        vocalsBufRef.current = vocBuf;
+        instrumentalBufRef.current = prepared.instrumental;
+        vocalsBufRef.current = prepared.vocals;
 
-        setDuration(instBuf.duration);
+        setGuideAvailable(prepared.vocals !== null);
+        setDuration(prepared.instrumental.duration);
         setIsReady(true);
         return undefined;
       })
@@ -304,7 +285,7 @@ export function useAudioPlayer(
     rafRef.current = requestAnimationFrame(tick);
 
     return () => {
-      cancelled = true;
+      controller.abort();
       cancelAnimationFrame(rafRef.current);
       stopSources();
       instrumentalBufRef.current = null;
@@ -338,8 +319,40 @@ export function useAudioPlayer(
 
   const resume = useCallback(() => {
     startSources(startOffsetRef.current);
-    setIsPlaying(true);
+    setIsPlaying(playingRef.current);
   }, [startSources]);
+
+  const prepareReplacement = useCallback((paths: AudioPaths, signal: AbortSignal) => {
+    const context = ctxRef.current;
+    if (context === null || cancelledRef.current) {
+      return Promise.reject(new DOMException('Playback ended', 'AbortError'));
+    }
+    return loadPlaybackAudio(context, paths, signal);
+  }, []);
+
+  const commitReplacement = useCallback(
+    (prepared: PreparedPlaybackAudio, position: number): boolean => {
+      if (cancelledRef.current || prepared.context !== ctxRef.current) {
+        return false;
+      }
+      stopSources();
+      instrumentalBufRef.current = prepared.instrumental;
+      vocalsBufRef.current = prepared.vocals;
+      const offset = Math.max(0, Math.min(position, prepared.instrumental.duration));
+      startOffsetRef.current = offset;
+      currentTimeRef.current = offset;
+      setDuration(prepared.instrumental.duration);
+      setGuideAvailable(prepared.vocals !== null);
+      setIsFinished(false);
+      setIsPlaying(false);
+      return true;
+    },
+    [stopSources],
+  );
+
+  const notifyTempoChange = useCallback(() => {
+    notifySubscribers(currentTimeRef.current, 'tempo');
+  }, [notifySubscribers]);
 
   const seek = useCallback(
     (time: number) => {
@@ -383,6 +396,7 @@ export function useAudioPlayer(
 
   const cleanup = useCallback(() => {
     cancelledRef.current = true;
+    loadingRef.current?.abort();
 
     cancelAnimationFrame(rafRef.current);
 
@@ -413,6 +427,9 @@ export function useAudioPlayer(
       cleanup,
       getVocalsBuffer,
       getAudioContext,
+      prepareReplacement,
+      commitReplacement,
+      notifyTempoChange,
     }),
     [
       getCurrentTime,
@@ -434,6 +451,9 @@ export function useAudioPlayer(
       cleanup,
       getVocalsBuffer,
       getAudioContext,
+      prepareReplacement,
+      commitReplacement,
+      notifyTempoChange,
     ],
   );
 }

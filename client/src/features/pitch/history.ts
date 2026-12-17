@@ -6,6 +6,11 @@ const MAX_POINTS = 1600;
 export class PitchHistory {
   private points: PitchPoint[] = [];
 
+  constructor(
+    private readonly historySeconds = HISTORY_SECONDS,
+    private readonly maxPoints = MAX_POINTS,
+  ) {}
+
   push(point: PitchPoint): void {
     if (!Number.isFinite(point.timeSec)) {
       return;
@@ -15,8 +20,8 @@ export class PitchHistory {
       this.seek(point.timeSec);
     }
     this.points.push(point);
-    const cutoff = point.timeSec - HISTORY_SECONDS;
-    while (this.points.length > MAX_POINTS || (this.points[0]?.timeSec ?? cutoff) < cutoff) {
+    const cutoff = point.timeSec - this.historySeconds;
+    while (this.points.length > this.maxPoints || (this.points[0]?.timeSec ?? cutoff) < cutoff) {
       this.points.shift();
     }
   }

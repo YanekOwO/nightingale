@@ -41,6 +41,7 @@ import { LiveStars } from './live-stars';
 import { HudSetting, HudSettingValue, ShortcutKeys } from './playback-hud-setting';
 import { PlaybackTransportControls } from './playback-transport-controls';
 import { PlaybackVolumeControl } from './playback-volume-control';
+import { TempoControls } from './tempo-controls';
 import { isPixabayTheme, themeKey, themeName, type PlaybackTheme } from './theme';
 
 const SkipButton = forwardRef<HTMLButtonElement, { label: string; onClick: () => void }>(
@@ -551,37 +552,40 @@ function PlaybackHudImpl({ title, artist, config }: PlaybackHudProps) {
   return (
     <div data-nav-passthrough className="relative shrink-0">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-1 basis-64 flex-col">
-          <h1 className="line-clamp-2 [overflow-wrap:anywhere] text-base leading-tight text-white md:text-[1.375rem]">
-            {title}
-          </h1>
-          <p className="line-clamp-1 [overflow-wrap:anywhere] text-sm text-white/70 md:text-base">
-            {artist}
-          </p>
-          <PlaybackTransportControls
-            duration={duration}
-            segments={segments}
-            paused={paused}
-            onTogglePlay={paused ? handleContinue : handlePause}
-          />
-          <output
-            ref={gapCaptionRef}
-            aria-live="polite"
-            className="truncate text-xs font-medium text-white/60 md:text-sm"
-            style={{ display: 'none' }}
-          />
-          <div className="mt-1 flex gap-2">
-            <SkipButton
-              ref={skipIntroRef}
-              label={t('playback.playbackHud.skipIntro')}
-              onClick={handleSkipIntro}
+        <div className="flex min-w-0 flex-1 basis-64 flex-wrap items-start gap-x-5 gap-y-1">
+          <div className="flex min-w-0 max-w-96 flex-1 basis-64 flex-col">
+            <h1 className="line-clamp-2 [overflow-wrap:anywhere] text-base leading-tight text-white md:text-[1.375rem]">
+              {title}
+            </h1>
+            <p className="line-clamp-1 [overflow-wrap:anywhere] text-sm text-white/70 md:text-base">
+              {artist}
+            </p>
+            <PlaybackTransportControls
+              duration={duration}
+              segments={segments}
+              paused={paused}
+              onTogglePlay={paused ? handleContinue : handlePause}
             />
-            <SkipButton
-              ref={skipOutroRef}
-              label={t('playback.playbackHud.skipOutro')}
-              onClick={handleSkipOutro}
+            <output
+              ref={gapCaptionRef}
+              aria-live="polite"
+              className="truncate text-xs font-medium text-white/60 md:text-sm"
+              style={{ display: 'none' }}
             />
+            <div className="mt-1 flex gap-2">
+              <SkipButton
+                ref={skipIntroRef}
+                label={t('playback.playbackHud.skipIntro')}
+                onClick={handleSkipIntro}
+              />
+              <SkipButton
+                ref={skipOutroRef}
+                label={t('playback.playbackHud.skipOutro')}
+                onClick={handleSkipOutro}
+              />
+            </div>
           </div>
+          <TempoControls showShortcuts={!hasTouch} />
         </div>
 
         <div className="ml-auto flex max-w-full flex-wrap items-start justify-end gap-3 sm:flex-col sm:items-end lg:flex-row lg:items-start">

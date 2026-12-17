@@ -770,6 +770,29 @@ pub async fn dispatch(state: CommandState, name: &str, payload: Value) -> CmdRes
         }
         "shift_key" => shift_key_cmd(events, payload),
         "shift_tempo" => shift_tempo_cmd(events, payload),
+        "prepare_playback_tempo" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Args {
+                file_hash: String,
+                key: String,
+                key_offset: i32,
+                tempo: f64,
+            }
+            let args: Args = deserialize(payload)?;
+            let prepared = tokio::task::spawn_blocking(move || {
+                app_core::prepare_playback_tempo(
+                    &args.file_hash,
+                    &args.key,
+                    args.key_offset,
+                    args.tempo,
+                )
+            })
+            .await
+            .map_err(blocking_task_err)?
+            .map_err(|error| ApiError::bad_request(error.to_string()))?;
+            serde_json::to_value(prepared).map_err(serde_err)
+        }
 
         // ── Lyrics ───────────────────────────────────────────────────────
         "load_lyrics" => {

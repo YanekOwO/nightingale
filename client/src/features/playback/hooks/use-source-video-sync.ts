@@ -224,13 +224,13 @@ export function useSourceVideoSync({
       return;
     }
 
-    applyPlaybackRate(video, currentRatio());
+    applyPlaybackRate(video, normalizeRatio(tempoRatio));
     if (!readyRef.current) {
       return;
     }
 
     correctDrift(video, toSourceTime(getCurrentTime()), lastSyncRef, 'aggressive');
-  }, [currentRatio, getCurrentTime, toSourceTime, videoRef]);
+  }, [getCurrentTime, tempoRatio, toSourceTime, videoRef]);
 
   useEffect(() => {
     return subscribe((time) => {

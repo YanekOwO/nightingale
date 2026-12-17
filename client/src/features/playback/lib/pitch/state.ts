@@ -2,7 +2,7 @@ import { freqToSemitone } from '@/features/pitch/notes';
 
 import { SEMITONE_TOLERANCE } from './constants';
 
-export function pitchSimilarity(refHz: number, userHz: number): number {
+function pitchSimilarity(refHz: number, userHz: number): number {
   const refSemi = freqToSemitone(refHz);
   const userSemi = freqToSemitone(userHz);
   let diff = Math.abs(refSemi - userSemi) % 12;
@@ -50,16 +50,16 @@ export class PitchScoring {
     currentTime: number,
     refPitch: number | null,
     userPitch: number | null,
-    similarity: number,
+    tempo: number,
   ): void {
     if (currentTime < this.lastTime) {
       this.rewind(currentTime);
     }
 
-    const dt = Math.min(0.1, Math.max(0, currentTime - this.lastTime));
+    const dt = Math.min(0.1 * tempo, Math.max(0, currentTime - this.lastTime));
     this.lastTime = currentTime;
     if (refPitch !== null && userPitch !== null && dt > 0) {
-      const earned = similarity * dt;
+      const earned = pitchSimilarity(refPitch, userPitch) * dt;
       this.earned += earned;
       this.contributions.push({ start: currentTime - dt, end: currentTime, earned });
     }

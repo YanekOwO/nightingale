@@ -25,7 +25,7 @@ type PlaybackProvidersProps = {
 export function PlaybackProviders({ song, config, players, children }: PlaybackProvidersProps) {
   return (
     <PlaybackTransportProvider
-      fileHash={song.file_hash}
+      song={song}
       initialGuideVolume={config?.guide_volume ?? 0.3}
       initialMasterVolume={config?.master_volume ?? 1}
     >

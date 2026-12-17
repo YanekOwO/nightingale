@@ -29,7 +29,9 @@ import {
   type TimeSubscriber,
   useAudioPlayer,
 } from '@/features/playback/hooks/use-audio-player';
+import { usePlaybackTempo } from '@/features/playback/hooks/use-playback-tempo';
 import { t } from '@/i18n';
+import type { Song } from '@/types/Song';
 
 export type PlaybackTransportState = {
   isReady: boolean;
@@ -41,6 +43,10 @@ export type PlaybackTransportState = {
   masterVolume: number;
   guideAvailable: boolean;
   error: string | null;
+  tempo: number;
+  initialTempo: number;
+  isChangingTempo: boolean;
+  tempoAvailable: boolean;
 };
 
 export type PlaybackTransportActions = {
@@ -57,25 +63,28 @@ export type PlaybackTransportActions = {
   handlePause: () => void;
   handleContinue: () => void;
   handleExit: () => void;
+  getTempo: () => number;
+  changeTempo: (delta: -1 | 1) => void;
 };
 
 const TransportStateContext = createContext<PlaybackTransportState | null>(null);
 const TransportActionsContext = createContext<PlaybackTransportActions | null>(null);
 
 type PlaybackTransportProviderProps = {
-  fileHash: string;
+  song: Song;
   initialGuideVolume: number;
   initialMasterVolume: number;
   children: ReactNode;
 };
 
 export function PlaybackTransportProvider({
-  fileHash,
+  song,
   initialGuideVolume,
   initialMasterVolume,
   children,
 }: PlaybackTransportProviderProps) {
   const navigate = useNavigate();
+  const fileHash = song.file_hash;
   // Snapshot the initial guide volume so changing config later doesn't
   // re-instantiate the audio engine via useAudioPlayer's effect deps.
   const [initialGuideVolumeSnapshot] = useState(initialGuideVolume);
@@ -128,6 +137,16 @@ export function PlaybackTransportProvider({
     { guide: initialGuideVolumeSnapshot, master: initialMasterVolumeSnapshot },
     stemsReady,
   );
+  const {
+    tempo,
+    initialTempo,
+    tempoAvailable,
+    isChangingTempo,
+    getTempo,
+    changeTempo,
+    isChangingTempoNow,
+    cancelTempoChange,
+  } = usePlaybackTempo(song, audio, paused);
 
   useEffect(() => {
     if (typeof audio.error === 'string' && audio.error !== '') {
@@ -142,23 +161,40 @@ export function PlaybackTransportProvider({
   }, [audio.isPlaying]);
 
   const handlePause = useCallback(() => {
+    if (isChangingTempoNow()) {
+      return;
+    }
     audio.pause();
     setPaused(true);
-  }, [audio]);
+  }, [audio, isChangingTempoNow]);
 
   const handleContinue = useCallback(() => {
+    if (isChangingTempoNow()) {
+      return;
+    }
     setPaused(false);
     audio.resume();
-  }, [audio]);
+  }, [audio, isChangingTempoNow]);
+
+  const seekAudio = audio.seek;
+  const seek = useCallback(
+    (time: number) => {
+      if (!isChangingTempoNow()) {
+        seekAudio(time);
+      }
+    },
+    [isChangingTempoNow, seekAudio],
+  );
 
   const handleExit = useCallback(() => {
+    cancelTempoChange();
     audio.cleanup();
     if (isSessionPlayback()) {
       void closePlaybackWindow();
       return;
     }
     void navigate('/', { replace: true });
-  }, [audio, navigate]);
+  }, [audio, cancelTempoChange, navigate]);
 
   const stateValue = useMemo<PlaybackTransportState>(
     () => ({
@@ -171,6 +207,10 @@ export function PlaybackTransportProvider({
       masterVolume: audio.masterVolume,
       guideAvailable: audio.guideAvailable,
       error: audio.error,
+      tempo,
+      initialTempo,
+      isChangingTempo,
+      tempoAvailable,
     }),
     [
       audio.isReady,
@@ -182,6 +222,10 @@ export function PlaybackTransportProvider({
       audio.guideAvailable,
       audio.error,
       paused,
+      tempo,
+      initialTempo,
+      isChangingTempo,
+      tempoAvailable,
     ],
   );
 
@@ -189,7 +233,7 @@ export function PlaybackTransportProvider({
     () => ({
       subscribe: audio.subscribe,
       getCurrentTime: audio.getCurrentTime,
-      seek: audio.seek,
+      seek,
       setGuideVolume: audio.setGuideVolume,
       setMasterVolume: audio.setMasterVolume,
       getVocalsBuffer: audio.getVocalsBuffer,
@@ -199,11 +243,13 @@ export function PlaybackTransportProvider({
       handlePause,
       handleContinue,
       handleExit,
+      getTempo,
+      changeTempo,
     }),
     [
       audio.subscribe,
       audio.getCurrentTime,
-      audio.seek,
+      seek,
       audio.setGuideVolume,
       audio.setMasterVolume,
       audio.getVocalsBuffer,
@@ -213,6 +259,8 @@ export function PlaybackTransportProvider({
       handlePause,
       handleContinue,
       handleExit,
+      getTempo,
+      changeTempo,
     ],
   );
 

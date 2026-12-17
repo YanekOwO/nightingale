@@ -825,5 +825,12 @@
   "monitor.yourVoice": "Votre voix",
   "monitor.noSignal": "Aucun signal. Vérifiez votre entrée ou réessayez.",
   "microphone.stopError": "Impossible d’arrêter le micro ({{error}})",
-  "microphone.selectedUnavailable": "Le micro sélectionné est indisponible. Choisissez une autre entrée."
+  "microphone.selectedUnavailable": "Le micro sélectionné est indisponible. Choisissez une autre entrée.",
+  "playback.tempo.speed": "Vitesse {{speed}}×",
+  "playback.tempo.slower": "Ralentir (,)",
+  "playback.tempo.faster": "Accélérer (.)",
+  "playback.tempo.preparing": "Changement de vitesse…",
+  "playback.tempo.preparingDescription": "Préparation de l’audio pour reprendre au même endroit.",
+  "playback.tempo.unavailable": "La vitesse ne peut pas être modifiée pour ce morceau.",
+  "playback.tempo.failed": "Impossible de changer la vitesse ({{error}})"
 }

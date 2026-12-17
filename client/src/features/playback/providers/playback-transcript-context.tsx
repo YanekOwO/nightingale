@@ -21,7 +21,10 @@ import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
 
 import { usePlaybackTranscript } from '@/features/playback/hooks/use-playback-transcript';
-import { usePlaybackTransportActions } from '@/features/playback/providers/playback-transport-context';
+import {
+  usePlaybackTransportActions,
+  usePlaybackTransportState,
+} from '@/features/playback/providers/playback-transport-context';
 import { INTRO_SKIP_LEAD_SEC } from '@/features/playback/utils/transcript-segments';
 import type { Segment } from '@/types/Transcript';
 
@@ -55,7 +58,11 @@ export function PlaybackTranscriptProvider({
 }: PlaybackTranscriptProviderProps) {
   const navigate = useNavigate();
   const { seek, pauseAudio } = usePlaybackTransportActions();
-  const { segments, transcriptSource, isReady, error } = usePlaybackTranscript(fileHash);
+  const { initialTempo, tempo, isChangingTempo } = usePlaybackTransportState();
+  const { segments, transcriptSource, isReady, error } = usePlaybackTranscript(
+    fileHash,
+    initialTempo / tempo,
+  );
   const [skipOutroPending, setSkipOutroPending] = useState(false);
 
   useEffect(() => {
@@ -69,19 +76,23 @@ export function PlaybackTranscriptProvider({
   const lastSegmentEnd = segments.length > 0 ? segments[segments.length - 1].end : 0;
 
   const handleSkipIntro = useCallback(() => {
-    if (segments.length === 0) {
+    if (isChangingTempo || segments.length === 0) {
       return;
     }
     const target = Math.max(0, firstSegmentStart - INTRO_SKIP_LEAD_SEC);
     seek(target);
-  }, [seek, firstSegmentStart, segments.length]);
+  }, [seek, firstSegmentStart, isChangingTempo, segments.length]);
 
   const handleSkipOutro = useCallback(() => {
+    if (isChangingTempo) {
+      return;
+    }
+
     // Pause the audio engine WITHOUT raising the user-facing `paused` flag,
     // otherwise PauseOverlay would flash open when the result dialog closes.
     pauseAudio();
     setSkipOutroPending(true);
-  }, [pauseAudio]);
+  }, [isChangingTempo, pauseAudio]);
 
   const clearSkipOutroPending = useCallback(() => {
     setSkipOutroPending(false);

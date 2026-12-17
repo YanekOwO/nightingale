@@ -825,5 +825,12 @@
   "monitor.yourVoice": "你的声音",
   "monitor.noSignal": "未收到麦克风信号。请检查输入设备或重试。",
   "microphone.stopError": "无法停止麦克风：{{error}}",
-  "microphone.selectedUnavailable": "所选麦克风不可用。请选择其他输入设备。"
+  "microphone.selectedUnavailable": "所选麦克风不可用。请选择其他输入设备。",
+  "playback.tempo.speed": "速度 {{speed}}×",
+  "playback.tempo.slower": "减速（,）",
+  "playback.tempo.faster": "加速（.）",
+  "playback.tempo.preparing": "正在调整速度…",
+  "playback.tempo.preparingDescription": "正在处理音频，完成后将从同一位置继续。",
+  "playback.tempo.unavailable": "此歌曲暂不支持调整速度。",
+  "playback.tempo.failed": "无法调整速度：{{error}}"
 }

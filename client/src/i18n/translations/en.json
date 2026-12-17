@@ -825,5 +825,12 @@
   "monitor.yourVoice": "Your voice",
   "monitor.noSignal": "No microphone signal. Check your input or retry.",
   "microphone.stopError": "Could not stop the microphone: {{error}}",
-  "microphone.selectedUnavailable": "The selected microphone is unavailable. Choose another input."
+  "microphone.selectedUnavailable": "The selected microphone is unavailable. Choose another input.",
+  "playback.tempo.speed": "Speed {{speed}}×",
+  "playback.tempo.slower": "Slower (,)",
+  "playback.tempo.faster": "Faster (.)",
+  "playback.tempo.preparing": "Changing speed…",
+  "playback.tempo.preparingDescription": "Preparing the audio to continue from the same point.",
+  "playback.tempo.unavailable": "Speed changes are unavailable for this song.",
+  "playback.tempo.failed": "Could not change speed: {{error}}"
 }

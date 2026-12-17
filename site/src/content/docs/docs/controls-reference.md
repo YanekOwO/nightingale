@@ -24,6 +24,7 @@ While a song is playing:
 - **G**: Toggle guide vocals on/off
 - **+ / -**: Adjust guide vocal volume
 - Press `[` or `]` to lower or raise master volume.
+- Press `,` or `.` to slow down or speed up the current session.
 - **T**: Cycle through background themes (shaders, video, source)
 - **F**: Cycle through Pixabay video flavors (Nature, Underwater, Space, City, Countryside)
 - **M**: Toggle microphone for pitch scoring during solo playback

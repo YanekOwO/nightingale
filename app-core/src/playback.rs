@@ -11,7 +11,7 @@ use ts_rs::TS;
 use crate::cache::{CacheDir, normalize_tempo, videos_dir};
 use crate::error::NightingaleError;
 use crate::library_db;
-use crate::song::{Song, SongOrigin};
+use crate::song::{Song, SongOrigin, TranscriptSource};
 use crate::vendor::{ffmpeg_path, silent_command};
 
 #[derive(Debug, Clone, Serialize)]
@@ -20,6 +20,13 @@ pub struct AudioPaths {
     /// `None` for LRC-provided songs played without stem separation: playback
     /// uses the original mix as the instrumental and hides the guide control.
     pub vocals: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreparedPlaybackTempo {
+    pub tempo: f64,
+    pub audio_paths: AudioPaths,
 }
 
 #[derive(Debug, Clone)]
@@ -424,7 +431,7 @@ fn convert_ogg_to_mp3(ogg: &PathBuf, mp3: &PathBuf) -> Result<(), NightingaleErr
     Ok(())
 }
 
-fn run_rubberband_filter(
+fn render_rubberband_audio(
     input: &Path,
     output: &Path,
     pitch_ratio: f64,
@@ -454,6 +461,52 @@ fn run_rubberband_filter(
     Ok(())
 }
 
+fn temporary_output_path(output: &Path) -> Result<PathBuf, NightingaleError> {
+    let extension = output
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("tmp");
+    let temporary = output.with_file_name(format!(
+        ".nightingale-{:032x}.part.{extension}",
+        rand::random::<u128>()
+    ));
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)?;
+    Ok(temporary)
+}
+
+fn clean_temporary_files(
+    paths: &[&Path],
+    result: Result<(), NightingaleError>,
+) -> Result<(), NightingaleError> {
+    let mut result = result;
+    for path in paths {
+        if let Err(error) = std::fs::remove_file(path)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            result = Err(NightingaleError::Other(match result {
+                Ok(()) => format!("Could not remove temporary output: {error}"),
+                Err(previous) => format!("{previous}; could not remove temporary output: {error}"),
+            }));
+        }
+    }
+    result
+}
+
+fn run_rubberband_filter(
+    input: &Path,
+    output: &Path,
+    pitch_ratio: f64,
+    tempo_ratio: f64,
+) -> Result<(), NightingaleError> {
+    let temporary = temporary_output_path(output)?;
+    let result = render_rubberband_audio(input, &temporary, pitch_ratio, tempo_ratio)
+        .and_then(|()| std::fs::rename(&temporary, output).map_err(NightingaleError::from));
+    clean_temporary_files(&[&temporary], result)
+}
+
 fn run_rubberband_pair_parallel(
     source_inst: &Path,
     target_inst: &Path,
@@ -462,34 +515,40 @@ fn run_rubberband_pair_parallel(
     pitch_ratio: f64,
     tempo_ratio: f64,
 ) -> Result<(), NightingaleError> {
+    let temporary_inst = temporary_output_path(target_inst)?;
+    let temporary_voc = match temporary_output_path(target_voc) {
+        Ok(path) => path,
+        Err(error) => return clean_temporary_files(&[&temporary_inst], Err(error)),
+    };
     let source_inst = source_inst.to_path_buf();
-    let target_inst = target_inst.to_path_buf();
     let source_voc = source_voc.to_path_buf();
-    let target_voc = target_voc.to_path_buf();
+    let inst_output = temporary_inst.clone();
+    let voc_output = temporary_voc.clone();
 
     let inst_worker = std::thread::spawn(move || {
-        run_rubberband_filter(&source_inst, &target_inst, pitch_ratio, tempo_ratio)
+        render_rubberband_audio(&source_inst, &inst_output, pitch_ratio, tempo_ratio)
             .map_err(|e| e.to_string())
     });
     let voc_worker = std::thread::spawn(move || {
-        run_rubberband_filter(&source_voc, &target_voc, pitch_ratio, tempo_ratio)
+        render_rubberband_audio(&source_voc, &voc_output, pitch_ratio, tempo_ratio)
             .map_err(|e| e.to_string())
     });
 
     let inst_result = inst_worker
         .join()
-        .map_err(|_| NightingaleError::Other("instrumental transform thread panicked".into()))?;
+        .map_err(|_| NightingaleError::Other("instrumental transform thread panicked".into()))
+        .and_then(|result| result.map_err(NightingaleError::from));
     let voc_result = voc_worker
         .join()
-        .map_err(|_| NightingaleError::Other("vocals transform thread panicked".into()))?;
+        .map_err(|_| NightingaleError::Other("vocals transform thread panicked".into()))
+        .and_then(|result| result.map_err(NightingaleError::from));
 
-    if let Err(err) = inst_result {
-        return Err(NightingaleError::Other(err));
-    }
-    if let Err(err) = voc_result {
-        return Err(NightingaleError::Other(err));
-    }
-    Ok(())
+    let result = inst_result.and(voc_result).and_then(|()| {
+        std::fs::rename(&temporary_inst, target_inst)?;
+        std::fs::rename(&temporary_voc, target_voc)?;
+        Ok(())
+    });
+    clean_temporary_files(&[&temporary_inst, &temporary_voc], result)
 }
 
 fn extract_nge_entry(
@@ -497,25 +556,22 @@ fn extract_nge_entry(
     name: &str,
     path: &Path,
 ) -> Result<(), NightingaleError> {
-    let temporary = path.with_extension("part");
-    let result = nge
-        .copy_entry(name, std::fs::File::create(&temporary)?)
+    let temporary = temporary_output_path(path)?;
+    let result = std::fs::File::create(&temporary)
+        .map_err(NightingaleError::from)
+        .and_then(|file| nge.copy_entry(name, file))
         .and_then(|()| std::fs::rename(&temporary, path).map_err(NightingaleError::from));
-    if result.is_err() {
-        let _ = std::fs::remove_file(temporary);
-    }
-    result
+    clean_temporary_files(&[&temporary], result)
 }
 
-fn ensure_nge_base_in_cache(song: &Song, cache: &CacheDir) -> Result<(), NightingaleError> {
+fn ensure_nge_audio_in_cache(song: &Song, cache: &CacheDir) -> Result<(), NightingaleError> {
     if !song_is_nge(song) {
         return Ok(());
     }
     let hash = &song.file_hash;
     let inst = cache.instrumental_path(hash);
     let voc = cache.vocals_path(hash);
-    let transcript = cache.transcript_path(hash);
-    if inst.is_file() && voc.is_file() && transcript.is_file() {
+    if inst.is_file() && voc.is_file() {
         return Ok(());
     }
 
@@ -538,7 +594,17 @@ fn ensure_nge_base_in_cache(song: &Song, cache: &CacheDir) -> Result<(), Nightin
     if !voc.is_file() {
         extract_nge_entry(&nge, &voc_entry, &voc)?;
     }
-    if !transcript.is_file() && nge.manifest.entry("transcript.json").is_some() {
+    Ok(())
+}
+
+fn ensure_nge_base_in_cache(song: &Song, cache: &CacheDir) -> Result<(), NightingaleError> {
+    ensure_nge_audio_in_cache(song, cache)?;
+    let transcript = cache.transcript_path(&song.file_hash);
+    if !song_is_nge(song) || transcript.is_file() {
+        return Ok(());
+    }
+    let nge = crate::nge_format::NgeFile::open(&song.path)?;
+    if nge.manifest.entry("transcript.json").is_some() {
         extract_nge_entry(&nge, "transcript.json", &transcript)?;
     }
     Ok(())
@@ -575,6 +641,130 @@ fn resolve_canonical_stems_for_key(
     )))
 }
 
+fn prepare_original_mix_tempo(
+    cache: &CacheDir,
+    song: &Song,
+    key: &str,
+    key_offset: i32,
+    tempo: f64,
+) -> Result<AudioPaths, NightingaleError> {
+    if key_offset == 0 && tempo == 1.0 {
+        return Ok(AudioPaths {
+            instrumental: resolve_original_media(song, cache),
+            vocals: None,
+        });
+    }
+    let instrumental = cache.variant_instrumental_path(&song.file_hash, key, tempo);
+    if !instrumental.is_file() {
+        let source = resolve_original_media(song, cache);
+        let pitch_ratio = 2f64.powf(f64::from(key_offset) / 12.0);
+        run_rubberband_filter(Path::new(&source), &instrumental, pitch_ratio, tempo)?;
+    }
+    Ok(AudioPaths {
+        instrumental: instrumental.to_string_lossy().into_owned(),
+        vocals: None,
+    })
+}
+
+fn prepare_stem_tempo(
+    cache: &CacheDir,
+    song: &Song,
+    key: &str,
+    tempo: f64,
+) -> Result<AudioPaths, NightingaleError> {
+    let file_hash = &song.file_hash;
+    let instrumental = cache.variant_instrumental_path(file_hash, key, tempo);
+    let vocals = cache.variant_vocals_path(file_hash, key, tempo);
+    if !variant_pair_exists(cache, file_hash, key, tempo) {
+        ensure_nge_audio_in_cache(song, cache)?;
+        let (source_inst, source_voc) =
+            resolve_canonical_stems_for_key(cache, file_hash, song, key)?;
+        if tempo == 1.0 {
+            return Ok(AudioPaths {
+                instrumental: source_inst.to_string_lossy().into_owned(),
+                vocals: Some(source_voc.to_string_lossy().into_owned()),
+            });
+        }
+        run_rubberband_pair_parallel(
+            &source_inst,
+            &instrumental,
+            &source_voc,
+            &vocals,
+            1.0,
+            tempo,
+        )?;
+    }
+    Ok(AudioPaths {
+        instrumental: instrumental.to_string_lossy().into_owned(),
+        vocals: Some(vocals.to_string_lossy().into_owned()),
+    })
+}
+
+fn key_parts(key: &str) -> Option<(i32, bool)> {
+    let minor = key.ends_with('m');
+    let note = key.strip_suffix('m').unwrap_or(key);
+    let index = [
+        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+    ]
+    .iter()
+    .position(|candidate| *candidate == note)?;
+    Some((i32::try_from(index).ok()?, minor))
+}
+
+fn validate_session_tempo(
+    song: &Song,
+    key: &str,
+    key_offset: i32,
+    tempo: f64,
+) -> Result<f64, NightingaleError> {
+    if !tempo.is_finite() || !(0.5..=2.0).contains(&tempo) {
+        return Err("Playback tempo must be between 0.5 and 2.0".into());
+    }
+    let normalized = normalize_tempo(tempo);
+    if (normalized - tempo).abs() > 0.000_001 {
+        return Err("Playback tempo must use 0.1 steps".into());
+    }
+    if !(-5..=5).contains(&key_offset) {
+        return Err("Playback key offset must be between -5 and 5".into());
+    }
+    if !song.is_analyzed
+        || song.usdx.is_some()
+        || song.transcript_source == Some(TranscriptSource::Usdx)
+    {
+        return Err("Tempo adjustment is not supported for this song".into());
+    }
+    if song.no_stems && song_is_nge(song) {
+        return Err("Tempo adjustment requires separated stems for .nge songs".into());
+    }
+    let original = song.key.as_deref().and_then(key_parts).ok_or_else(|| {
+        NightingaleError::Other("A detected song key is required for tempo adjustment".into())
+    })?;
+    let requested =
+        key_parts(key).ok_or_else(|| NightingaleError::Other("Invalid playback key".into()))?;
+    if requested != ((original.0 + key_offset).rem_euclid(12), original.1) {
+        return Err("Playback key does not match the session key offset".into());
+    }
+    Ok(normalized)
+}
+
+pub fn prepare_playback_tempo(
+    file_hash: &str,
+    key: &str,
+    key_offset: i32,
+    tempo: f64,
+) -> Result<PreparedPlaybackTempo, NightingaleError> {
+    let song = library_db::load_song_by_hash(file_hash)?
+        .ok_or_else(|| NightingaleError::Other("Song not found".into()))?;
+    let tempo = validate_session_tempo(&song, key, key_offset, tempo)?;
+    let cache = CacheDir::new();
+    let audio_paths = if song.no_stems {
+        prepare_original_mix_tempo(&cache, &song, key, key_offset, tempo)?
+    } else {
+        prepare_stem_tempo(&cache, &song, key, tempo)?
+    };
+    Ok(PreparedPlaybackTempo { tempo, audio_paths })
+}
+
 /// Key/tempo shift for LRC-provided songs played without stem separation.
 /// Everything is derived from the untouched original mix (single track, no
 /// guide vocals), and tempo changes scale the provided transcript timings.
@@ -602,12 +792,7 @@ fn no_stems_shift(
         });
     }
 
-    let target_inst = cache.variant_instrumental_path(file_hash, &target_key, target_tempo);
-    if !target_inst.is_file() {
-        let source = resolve_original_media(&song, cache);
-        let pitch_ratio = 2f64.powf(f64::from(key_offset) / 12.0);
-        run_rubberband_filter(Path::new(&source), &target_inst, pitch_ratio, target_tempo)?;
-    }
+    prepare_original_mix_tempo(cache, &song, &target_key, key_offset, target_tempo)?;
 
     // Tempo changes stretch the timeline, so scale the LRC timings into a
     // tempo variant that playback picks up for the shifted mix.
@@ -914,20 +1099,7 @@ pub fn shift_tempo(file_hash: &str, tempo: f64) -> Result<ShiftResult, Nightinga
     }
     ensure_nge_base_in_cache(&song, &cache)?;
 
-    let source_tempo = 1.0;
-    let tempo_ratio = target_tempo / source_tempo;
-    let target_inst = cache.variant_instrumental_path(file_hash, &key, target_tempo);
-    let target_voc = cache.variant_vocals_path(file_hash, &key, target_tempo);
-    let (source_inst, source_voc) =
-        resolve_canonical_stems_for_key(&cache, file_hash, &song, &key)?;
-    run_rubberband_pair_parallel(
-        &source_inst,
-        &target_inst,
-        &source_voc,
-        &target_voc,
-        1.0,
-        tempo_ratio,
-    )?;
+    prepare_stem_tempo(&cache, &song, &key, target_tempo)?;
 
     write_tempo_transcript(&cache, file_hash, &key, target_tempo)?;
 

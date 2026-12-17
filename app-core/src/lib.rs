@@ -53,11 +53,11 @@ pub use lyrics::{
 };
 pub use media_server::{MediaEndpoint, local_media_roots};
 pub use playback::{
-    AudioPaths, PixabayVideoDownloaded, ShiftDone, ShiftResult, StemsReady,
+    AudioPaths, PixabayVideoDownloaded, PreparedPlaybackTempo, ShiftDone, ShiftResult, StemsReady,
     download_pixabay_videos, ensure_mp3_stems, ensure_mp3_stems_ready_payload,
     ensure_playable_source_video, get_audio_paths, get_cached_pixabay_videos, load_transcript,
-    prefetch_one_per_flavor, shift_key, shift_key_done_payload, shift_tempo,
-    shift_tempo_done_payload,
+    prefetch_one_per_flavor, prepare_playback_tempo, shift_key, shift_key_done_payload,
+    shift_tempo, shift_tempo_done_payload,
 };
 pub use playback_queue::{PlaybackQueue, PlaybackQueueEntry};
 pub use playback_session::{PlaybackPlayer, PlaybackSession, PlaybackSessionStore};

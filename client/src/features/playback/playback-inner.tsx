@@ -8,7 +8,7 @@
 
 import { useCallback } from 'react';
 
-import type { PlaybackOptions, PlaybackProgress } from '@/bridge/playback-remote';
+import type { PlaybackControl, PlaybackOptions, PlaybackProgress } from '@/bridge/playback-remote';
 import type { PlaybackPlayer } from '@/bridge/playback-session';
 import type { PlaybackCommand, PlaybackStatus } from '@/bridge/playback-status';
 import { isTauri } from '@/bridge/runtime';
@@ -19,6 +19,7 @@ import { LyricsDisplay } from '@/features/playback/components/lyrics-display';
 import { PauseOverlay } from '@/features/playback/components/pause-overlay';
 import { PitchGraph } from '@/features/playback/components/pitch-graph';
 import { PlaybackHud } from '@/features/playback/components/playback-hud';
+import { TempoPendingOverlay } from '@/features/playback/components/tempo-pending-overlay';
 import { isPixabayTheme, themeKey, themeName } from '@/features/playback/components/theme';
 import { usePlaybackInput, usePlaybackResult } from '@/features/playback/hooks';
 import { usePlaybackConfigPersist } from '@/features/playback/hooks/use-playback-config-persist';
@@ -56,8 +57,9 @@ export type PlaybackInnerProps = {
 
 type PlaybackLayoutProps = PlaybackInnerProps;
 
-function displaySettings(config: AppConfig | null) {
+function displaySettings(config: AppConfig | null, sessionPlayback: boolean) {
   return {
+    windowControls: isTauri && sessionPlayback,
     lyricsVerticalPosition: config?.lyrics_vertical_position ?? 'bottom',
     lyricsHorizontalPosition: config?.lyrics_horizontal_position ?? 'center',
     lyricsScale: config?.lyrics_scale,
@@ -73,7 +75,8 @@ function PlaybackLayout({
   sessionPlayback,
   players,
 }: PlaybackLayoutProps) {
-  const { paused, isPlaying, duration, guideVolume, guideAvailable } = usePlaybackTransportState();
+  const { paused, isPlaying, duration, guideVolume, guideAvailable, isChangingTempo } =
+    usePlaybackTransportState();
   const {
     getCurrentTime,
     subscribe,
@@ -93,28 +96,32 @@ function PlaybackLayout({
   const micActions = usePlaybackMicActions();
   const persistConfig = usePlaybackConfigPersist(config);
   const {
+    windowControls,
     lyricsVerticalPosition,
     lyricsHorizontalPosition,
     lyricsScale,
     pitchGraphScale,
     lyricsRomanizationMode,
-  } = displaySettings(config);
+  } = displaySettings(config, sessionPlayback);
 
   const result = usePlaybackResult(song, queuePlayback, players ?? []);
-  usePlaybackInput(config, !result.open);
+  usePlaybackInput(config, !result.open && !isChangingTempo);
 
   // One state object feeds the host modals and the phone remote, so both offer
   // exactly the same actions.
   const status: PlaybackStatus = {
     active: true,
-    paused,
+    paused: paused || isChangingTempo,
     finished: result.open,
-    hasNext: result.onNext !== undefined,
+    hasNext: !isChangingTempo && result.onNext !== undefined,
     sessionPlayback,
   };
   const actions = playbackActions(status);
   const runCommand = useCallback(
     (command: PlaybackCommand) => {
+      if (isChangingTempo && command !== 'exit') {
+        return;
+      }
       switch (command) {
         case 'pause':
           handlePause();
@@ -129,33 +136,35 @@ function PlaybackLayout({
           handleExit();
       }
     },
-    [handleContinue, handleExit, handlePause, result],
+    [handleContinue, handleExit, handlePause, isChangingTempo, result],
   );
 
   usePlaybackRemote(status, {
-    pause: handlePause,
-    resume: handleContinue,
-    next: () => result.onNext?.(),
-    exit: handleExit,
+    pause: () => runCommand('pause'),
+    resume: () => runCommand('resume'),
+    next: () => runCommand('next'),
+    exit: () => runCommand('exit'),
   });
 
   // The phone mirrors this snapshot: position and time-derived skip flags are
   // read live, everything else follows the host providers directly.
   const readProgress = (): PlaybackProgress => {
     const position = Math.max(0, getCurrentTime());
-    const line = segments.length > 0 ? findCurrentSegment(segments, position, 0) : -1;
+    const line =
+      !isChangingTempo && segments.length > 0 ? findCurrentSegment(segments, position, 0) : -1;
 
     return {
       active: true,
-      playing: isPlaying,
-      paused,
+      playing: isPlaying && !isChangingTempo,
+      paused: status.paused,
       finished: result.open,
-      hasNext: result.onNext !== undefined,
+      hasNext: status.hasNext,
       sessionPlayback,
       positionMs: Math.round(position * 1000),
       durationMs: Math.round(duration * 1000),
-      skipIntro: position < transcript.firstSegmentStart - transcript.introSkipLeadSec,
-      skipOutro: !result.open && position > transcript.lastSegmentEnd + 1,
+      skipIntro:
+        !isChangingTempo && position < transcript.firstSegmentStart - transcript.introSkipLeadSec,
+      skipOutro: !isChangingTempo && !result.open && position > transcript.lastSegmentEnd + 1,
       previousLineMs: line > 0 ? Math.round(segments[line - 1].start * 1000) : null,
       nextLineMs:
         line >= 0 && line < segments.length - 1
@@ -187,7 +196,7 @@ function PlaybackLayout({
 
   usePlaybackRemotePublisher(readProgress, remoteOptions, subscribe);
 
-  usePlaybackRemoteControls((control) => {
+  const runRemoteControl = (control: PlaybackControl) => {
     switch (control.type) {
       case 'seek':
         seek(Math.max(0, Math.min(duration, control.positionMs / 1000)));
@@ -220,13 +229,20 @@ function PlaybackLayout({
         themeActions.selectFlavor(control.key);
         return;
     }
+  };
+
+  usePlaybackRemoteControls((control) => {
+    if (!isChangingTempo) {
+      runRemoteControl(control);
+    }
   });
 
   return (
     <div className="fixed inset-0 overflow-y-auto bg-black" style={{ contain: 'strict' }}>
       <Background />
       <div
-        className={`relative z-20 flex h-full min-h-0 flex-col gap-2 px-3 pb-3 md:px-4 ${isTauri && sessionPlayback ? 'pt-12' : 'pt-3'}`}
+        inert={isChangingTempo}
+        className={`relative z-20 flex h-full min-h-0 flex-col gap-2 px-3 pb-3 md:px-4 ${windowControls ? 'pt-12' : 'pt-3'}`}
       >
         <PlaybackHud title={song.title} artist={song.artist} config={config} />
         <div className="min-h-80 flex-1 sm:min-h-64">
@@ -245,7 +261,17 @@ function PlaybackLayout({
 
       {!started && <LoadingScreen song={song} />}
 
-      <PauseOverlay open={paused && !result.open} actions={actions} onCommand={runCommand} />
+      <PauseOverlay
+        open={paused && !result.open && !isChangingTempo}
+        actions={actions}
+        onCommand={runCommand}
+      />
+
+      <TempoPendingOverlay
+        open={isChangingTempo}
+        exitAction={{ command: 'exit', labelKey: playbackExitLabelKey(status), variant: 'outline' }}
+        onCommand={runCommand}
+      />
 
       <ResultDialog
         open={result.open}

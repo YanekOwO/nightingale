@@ -57,7 +57,7 @@ export function PlaybackTranscriptProvider({
   children,
 }: PlaybackTranscriptProviderProps) {
   const navigate = useNavigate();
-  const { seek, pauseAudio } = usePlaybackTransportActions();
+  const { seek, pauseAudio, clearLoop } = usePlaybackTransportActions();
   const { initialTempo, tempo, isChangingTempo } = usePlaybackTransportState();
   const { segments, transcriptSource, isReady, error } = usePlaybackTranscript(
     fileHash,
@@ -90,9 +90,10 @@ export function PlaybackTranscriptProvider({
 
     // Pause the audio engine WITHOUT raising the user-facing `paused` flag,
     // otherwise PauseOverlay would flash open when the result dialog closes.
+    clearLoop();
     pauseAudio();
     setSkipOutroPending(true);
-  }, [isChangingTempo, pauseAudio]);
+  }, [clearLoop, isChangingTempo, pauseAudio]);
 
   const clearSkipOutroPending = useCallback(() => {
     setSkipOutroPending(false);

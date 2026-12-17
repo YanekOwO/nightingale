@@ -832,5 +832,15 @@
   "playback.tempo.preparing": "Changement de vitesse…",
   "playback.tempo.preparingDescription": "Préparation de l’audio pour reprendre au même endroit.",
   "playback.tempo.unavailable": "La vitesse ne peut pas être modifiée pour ce morceau.",
-  "playback.tempo.failed": "Impossible de changer la vitesse ({{error}})"
+  "playback.tempo.failed": "Impossible de changer la vitesse ({{error}})",
+  "playback.loop.off": "Boucle désactivée",
+  "playback.loop.start": "A {{start}}",
+  "playback.loop.active": "Boucle A {{start}} – B {{end}}",
+  "playback.loop.setStart": "Définir A",
+  "playback.loop.setEnd": "Définir B",
+  "playback.loop.jump": "Revenir à A",
+  "playback.loop.clear": "Effacer la boucle",
+  "playback.loop.invalidEnd": "Avancez un peu plus après A avant de définir B.",
+  "playback.loop.failed": "Impossible de modifier la boucle ({{error}})",
+  "playback.loop.invalidRange": "Les points de la boucle doivent se trouver dans le morceau, avec B après A."
 }

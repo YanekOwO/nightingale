@@ -79,7 +79,8 @@ export function usePlaybackTempo(song: Song, audio: AudioPlayer, paused: boolean
         controller.signal.throwIfAborted();
         const buffers = await player.prepareReplacement(prepared.audioPaths, controller.signal);
         controller.signal.throwIfAborted();
-        if (!player.commitReplacement(buffers, (position * previousTempo) / prepared.tempo)) {
+        const timelineScale = previousTempo / prepared.tempo;
+        if (!player.commitReplacement(buffers, position * timelineScale, timelineScale)) {
           controller.abort();
           operationRef.current = null;
           setChange(null);

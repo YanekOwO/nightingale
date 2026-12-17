@@ -13,6 +13,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PlaybackAdapter } from '@/bridge/playback';
 import { playbackAdapter } from '@/bridge/playback';
 import {
+  type AudioLoop,
+  createLoopSource,
+  loopPosition,
+  prepareLoopVocals,
+  validateAudioLoop,
+} from '@/features/playback/lib/audio-loop';
+import {
   loadPlaybackAudio,
   type PreparedPlaybackAudio,
 } from '@/features/playback/lib/load-playback-audio';
@@ -21,6 +28,7 @@ import type { AudioPaths } from '@/types/Transcript';
 
 export type PlaybackTimeEvent = 'tick' | 'seek' | 'pause' | 'tempo';
 export type TimeSubscriber = (time: number, event: PlaybackTimeEvent) => void;
+export type { AudioLoop } from '@/features/playback/lib/audio-loop';
 
 type InitialVolumes = {
   guide: number;
@@ -44,13 +52,18 @@ export type AudioPlayer = {
   pause: () => void;
   resume: () => void;
   seek: (time: number) => void;
+  setLoop: (loop: AudioLoop | null, position?: number) => void;
   setGuideVolume: (v: number) => void;
   setMasterVolume: (v: number) => void;
   cleanup: () => void;
   getVocalsBuffer: () => AudioBuffer | null;
   getAudioContext: () => AudioContext | null;
   prepareReplacement: (paths: AudioPaths, signal: AbortSignal) => Promise<PreparedPlaybackAudio>;
-  commitReplacement: (prepared: PreparedPlaybackAudio, position: number) => boolean;
+  commitReplacement: (
+    prepared: PreparedPlaybackAudio,
+    position: number,
+    timelineScale: number,
+  ) => boolean;
   notifyTempoChange: () => void;
 };
 
@@ -64,6 +77,11 @@ export function useAudioPlayer(
   const ctxRef = useRef<AudioContext | null>(null);
   const instrumentalBufRef = useRef<AudioBuffer | null>(null);
   const vocalsBufRef = useRef<AudioBuffer | null>(null);
+  const playbackVocalsBufRef = useRef<AudioBuffer | null>(null);
+  const loopRef = useRef<AudioLoop | null>(null);
+  /** Preserve B when a reprocessed buffer's rounded duration temporarily clips it. */
+  const requestedLoopRef = useRef<AudioLoop | null>(null);
+  const loopIterationRef = useRef(0);
   const instrumentalSrcRef = useRef<AudioBufferSourceNode | null>(null);
   const vocalsSrcRef = useRef<AudioBufferSourceNode | null>(null);
   const vocalsGainRef = useRef<GainNode | null>(null);
@@ -93,14 +111,17 @@ export function useAudioPlayer(
 
   const getAudioContext = useCallback(() => ctxRef.current, []);
 
-  const getCurrentTime = useCallback(() => {
+  const readPosition = useCallback(() => {
     const ctx = ctxRef.current;
     if (!ctx || !playingRef.current) {
-      return currentTimeRef.current;
+      return { time: currentTimeRef.current, iteration: loopIterationRef.current };
     }
 
-    return startOffsetRef.current + (ctx.currentTime - startContextTimeRef.current);
+    const position = startOffsetRef.current + (ctx.currentTime - startContextTimeRef.current);
+    return loopPosition(position, loopRef.current);
   }, []);
+
+  const getCurrentTime = useCallback(() => readPosition().time, [readPosition]);
 
   const subscribe = useCallback((fn: TimeSubscriber) => {
     subscribersRef.current.add(fn);
@@ -115,6 +136,17 @@ export function useAudioPlayer(
       fn(currentTime, event);
     }
   }, []);
+
+  const capturePosition = useCallback(() => {
+    const { time, iteration } = readPosition();
+    const loop = loopRef.current;
+    if (loop !== null && iteration > loopIterationRef.current) {
+      loopIterationRef.current = iteration;
+      notifySubscribers(loop.start, 'seek');
+    }
+    currentTimeRef.current = time;
+    return time;
+  }, [notifySubscribers, readPosition]);
 
   const stopSources = useCallback(() => {
     playingRef.current = false;
@@ -135,24 +167,25 @@ export function useAudioPlayer(
   }, []);
 
   const startSources = useCallback(
-    (offset: number) => {
+    (
+      offset: number,
+      loop: AudioLoop | null = loopRef.current,
+      vocBuf: AudioBuffer | null = playbackVocalsBufRef.current,
+    ) => {
       const ctx = ctxRef.current;
       const instBuf = instrumentalBufRef.current;
-      const vocBuf = vocalsBufRef.current;
       const gainNode = vocalsGainRef.current;
       const masterGainNode = masterGainRef.current;
 
-      if (!ctx || !instBuf || !masterGainNode) {
+      if (cancelledRef.current || !ctx || !instBuf || !masterGainNode) {
         return;
       }
 
-      stopSources();
+      const clamped = loopPosition(Math.max(0, Math.min(offset, instBuf.duration)), loop).time;
 
-      const clamped = Math.max(0, Math.min(offset, instBuf.duration));
-
-      const instSrc = ctx.createBufferSource();
-      instSrc.buffer = instBuf;
-      instSrc.connect(masterGainNode);
+      const instSrc = createLoopSource(ctx, instBuf, masterGainNode, loop);
+      const vocSrc =
+        vocBuf !== null && gainNode !== null ? createLoopSource(ctx, vocBuf, gainNode, loop) : null;
 
       instSrc.addEventListener(
         'ended',
@@ -160,9 +193,12 @@ export function useAudioPlayer(
           if (
             !cancelledRef.current &&
             playingRef.current &&
-            instrumentalSrcRef.current === instSrc
+            instrumentalSrcRef.current === instSrc &&
+            loopRef.current === null
           ) {
             playingRef.current = false;
+            currentTimeRef.current = instBuf.duration;
+            startOffsetRef.current = instBuf.duration;
 
             setIsFinished(true);
             setIsPlaying(false);
@@ -171,20 +207,20 @@ export function useAudioPlayer(
         { once: true },
       );
 
+      stopSources();
+      loopRef.current = loop;
+      playbackVocalsBufRef.current = vocBuf;
+      loopIterationRef.current = 0;
       startOffsetRef.current = clamped;
       currentTimeRef.current = clamped;
-      startContextTimeRef.current = ctx.currentTime;
+      const startTime = ctx.currentTime;
+      startContextTimeRef.current = startTime;
 
-      instSrc.start(0, clamped);
+      instSrc.start(startTime, clamped);
       instrumentalSrcRef.current = instSrc;
 
-      // No vocals stem (LRC-provided, no separation): play the original mix
-      // through the instrumental node only.
-      if (vocBuf && gainNode) {
-        const vocSrc = ctx.createBufferSource();
-        vocSrc.buffer = vocBuf;
-        vocSrc.connect(gainNode);
-        vocSrc.start(0, clamped);
+      if (vocSrc !== null) {
+        vocSrc.start(startTime, clamped);
         vocalsSrcRef.current = vocSrc;
       }
 
@@ -207,6 +243,9 @@ export function useAudioPlayer(
     startOffsetRef.current = 0;
     startContextTimeRef.current = 0;
     currentTimeRef.current = 0;
+    loopRef.current = null;
+    requestedLoopRef.current = null;
+    loopIterationRef.current = 0;
 
     const ctx = new AudioContext();
     ctxRef.current = ctx;
@@ -241,6 +280,7 @@ export function useAudioPlayer(
 
         instrumentalBufRef.current = prepared.instrumental;
         vocalsBufRef.current = prepared.vocals;
+        playbackVocalsBufRef.current = prepared.vocals;
 
         setGuideAvailable(prepared.vocals !== null);
         setDuration(prepared.instrumental.duration);
@@ -265,17 +305,12 @@ export function useAudioPlayer(
         return;
       }
 
-      if (playingRef.current && ctxRef.current) {
+      if (playingRef.current) {
         const now = performance.now();
-        const currentTime =
-          startOffsetRef.current + (ctxRef.current.currentTime - startContextTimeRef.current);
-        currentTimeRef.current = currentTime;
 
         if (now - lastNotify >= NOTIFY_INTERVAL) {
           lastNotify = now;
-          for (const fn of subscribersRef.current) {
-            fn(currentTime, 'tick');
-          }
+          notifySubscribers(capturePosition(), 'tick');
         }
       }
 
@@ -290,12 +325,24 @@ export function useAudioPlayer(
       stopSources();
       instrumentalBufRef.current = null;
       vocalsBufRef.current = null;
+      playbackVocalsBufRef.current = null;
+      loopRef.current = null;
+      requestedLoopRef.current = null;
       vocalsGainRef.current = null;
       masterGainRef.current = null;
       void ctx.close();
       ctxRef.current = null;
     };
-  }, [adapter, enabled, fileHash, initialGuideVolume, initialMasterVolume, stopSources]);
+  }, [
+    adapter,
+    capturePosition,
+    enabled,
+    fileHash,
+    initialGuideVolume,
+    initialMasterVolume,
+    notifySubscribers,
+    stopSources,
+  ]);
 
   const play = useCallback(() => {
     if (playingRef.current) {
@@ -306,18 +353,16 @@ export function useAudioPlayer(
   }, [startSources]);
 
   const pause = useCallback(() => {
-    const ctx = ctxRef.current;
-    if (ctx && playingRef.current) {
-      startOffsetRef.current += ctx.currentTime - startContextTimeRef.current;
-    }
-
-    currentTimeRef.current = startOffsetRef.current;
+    startOffsetRef.current = capturePosition();
     stopSources();
     notifySubscribers(currentTimeRef.current, 'pause');
     setIsPlaying(false);
-  }, [notifySubscribers, stopSources]);
+  }, [capturePosition, notifySubscribers, stopSources]);
 
   const resume = useCallback(() => {
+    if (playingRef.current) {
+      return;
+    }
     startSources(startOffsetRef.current);
     setIsPlaying(playingRef.current);
   }, [startSources]);
@@ -331,14 +376,43 @@ export function useAudioPlayer(
   }, []);
 
   const commitReplacement = useCallback(
-    (prepared: PreparedPlaybackAudio, position: number): boolean => {
+    (prepared: PreparedPlaybackAudio, position: number, timelineScale: number): boolean => {
       if (cancelledRef.current || prepared.context !== ctxRef.current) {
         return false;
       }
+      if (!Number.isFinite(timelineScale) || timelineScale <= 0 || !Number.isFinite(position)) {
+        throw new RangeError(t('playback.loop.invalidRange'));
+      }
+      const previousLoop = requestedLoopRef.current;
+      const requestedLoop =
+        previousLoop === null
+          ? null
+          : {
+              start: previousLoop.start * timelineScale,
+              end: previousLoop.end * timelineScale,
+            };
+      const loop =
+        requestedLoop === null
+          ? null
+          : {
+              start: requestedLoop.start,
+              end: Math.min(requestedLoop.end, prepared.instrumental.duration),
+            };
+      validateAudioLoop(loop, prepared.instrumental.duration);
+      const playbackVocals = prepareLoopVocals(prepared.context, prepared.vocals, loop);
+      const offset = loopPosition(
+        Math.max(0, Math.min(position, prepared.instrumental.duration)),
+        loop,
+      ).time;
+
+      capturePosition();
       stopSources();
       instrumentalBufRef.current = prepared.instrumental;
       vocalsBufRef.current = prepared.vocals;
-      const offset = Math.max(0, Math.min(position, prepared.instrumental.duration));
+      playbackVocalsBufRef.current = playbackVocals;
+      loopRef.current = loop;
+      requestedLoopRef.current = requestedLoop;
+      loopIterationRef.current = 0;
       startOffsetRef.current = offset;
       currentTimeRef.current = offset;
       setDuration(prepared.instrumental.duration);
@@ -347,7 +421,7 @@ export function useAudioPlayer(
       setIsPlaying(false);
       return true;
     },
-    [stopSources],
+    [capturePosition, stopSources],
   );
 
   const notifyTempoChange = useCallback(() => {
@@ -356,22 +430,65 @@ export function useAudioPlayer(
 
   const seek = useCallback(
     (time: number) => {
+      if (!Number.isFinite(time) || instrumentalBufRef.current === null) {
+        return;
+      }
+      const offset = loopPosition(
+        Math.max(0, Math.min(time, instrumentalBufRef.current.duration)),
+        loopRef.current,
+      ).time;
       const wasPlaying = playingRef.current;
-
-      stopSources();
-
-      startOffsetRef.current = time;
-      currentTimeRef.current = time;
+      capturePosition();
 
       if (wasPlaying) {
-        startSources(time);
-        setIsPlaying(true);
+        startSources(offset);
+      } else {
+        startOffsetRef.current = offset;
+        currentTimeRef.current = offset;
+        loopIterationRef.current = 0;
       }
 
-      notifySubscribers(time, 'seek');
+      notifySubscribers(offset, 'seek');
       setIsFinished(false);
     },
-    [stopSources, startSources, notifySubscribers],
+    [capturePosition, startSources, notifySubscribers],
+  );
+
+  const setLoop = useCallback(
+    (loop: AudioLoop | null, position?: number) => {
+      const context = ctxRef.current;
+      const instrumental = instrumentalBufRef.current;
+      if (cancelledRef.current || context === null || instrumental === null) {
+        return;
+      }
+      validateAudioLoop(loop, instrumental.duration);
+      if (position !== undefined && !Number.isFinite(position)) {
+        throw new RangeError(t('playback.loop.invalidRange'));
+      }
+      const playbackVocals = prepareLoopVocals(context, vocalsBufRef.current, loop);
+      const wasPlaying = playingRef.current;
+      const current = capturePosition();
+      const offset = loopPosition(
+        Math.max(0, Math.min(position ?? current, instrumental.duration)),
+        loop,
+      ).time;
+
+      if (wasPlaying) {
+        startSources(offset, loop, playbackVocals);
+      } else {
+        loopRef.current = loop;
+        playbackVocalsBufRef.current = playbackVocals;
+        loopIterationRef.current = 0;
+        startOffsetRef.current = offset;
+        currentTimeRef.current = offset;
+      }
+      requestedLoopRef.current = loop;
+      if (position !== undefined) {
+        notifySubscribers(offset, 'seek');
+        setIsFinished(false);
+      }
+    },
+    [capturePosition, notifySubscribers, startSources],
   );
 
   const setGuideVolume = useCallback((v: number) => {
@@ -401,6 +518,9 @@ export function useAudioPlayer(
     cancelAnimationFrame(rafRef.current);
 
     stopSources();
+    playbackVocalsBufRef.current = null;
+    loopRef.current = null;
+    requestedLoopRef.current = null;
 
     void ctxRef.current?.close();
     ctxRef.current = null;
@@ -422,6 +542,7 @@ export function useAudioPlayer(
       pause,
       resume,
       seek,
+      setLoop,
       setGuideVolume,
       setMasterVolume,
       cleanup,
@@ -446,6 +567,7 @@ export function useAudioPlayer(
       pause,
       resume,
       seek,
+      setLoop,
       setGuideVolume,
       setMasterVolume,
       cleanup,

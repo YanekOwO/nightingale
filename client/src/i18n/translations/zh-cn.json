@@ -832,5 +832,15 @@
   "playback.tempo.preparing": "正在调整速度…",
   "playback.tempo.preparingDescription": "正在处理音频，完成后将从同一位置继续。",
   "playback.tempo.unavailable": "此歌曲暂不支持调整速度。",
-  "playback.tempo.failed": "无法调整速度：{{error}}"
+  "playback.tempo.failed": "无法调整速度：{{error}}",
+  "playback.loop.off": "循环已关闭",
+  "playback.loop.start": "A {{start}}",
+  "playback.loop.active": "循环 A {{start}} – B {{end}}",
+  "playback.loop.setStart": "设置 A 点",
+  "playback.loop.setEnd": "设置 B 点",
+  "playback.loop.jump": "跳转到 A 点",
+  "playback.loop.clear": "清除循环",
+  "playback.loop.invalidEnd": "请前进到 A 点之后更远的位置，再设置 B 点。",
+  "playback.loop.failed": "无法更改循环：{{error}}",
+  "playback.loop.invalidRange": "循环点必须位于歌曲内，且 B 点必须在 A 点之后。"
 }

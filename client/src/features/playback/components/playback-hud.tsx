@@ -38,6 +38,7 @@ import { cn } from '@/shared/utils/cn';
 import type { AppConfig } from '@/types/AppConfig';
 
 import { LiveStars } from './live-stars';
+import { LoopControls } from './loop-controls';
 import { HudSetting, HudSettingValue, ShortcutKeys } from './playback-hud-setting';
 import { PlaybackTransportControls } from './playback-transport-controls';
 import { PlaybackVolumeControl } from './playback-volume-control';
@@ -585,7 +586,10 @@ function PlaybackHudImpl({ title, artist, config }: PlaybackHudProps) {
               />
             </div>
           </div>
-          <TempoControls showShortcuts={!hasTouch} />
+          <div className="flex min-w-0 max-w-80 flex-col gap-1">
+            <TempoControls showShortcuts={!hasTouch} />
+            <LoopControls showShortcuts={!hasTouch} />
+          </div>
         </div>
 
         <div className="ml-auto flex max-w-full flex-wrap items-start justify-end gap-3 sm:flex-col sm:items-end lg:flex-row lg:items-start">

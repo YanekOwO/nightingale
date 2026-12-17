@@ -29,6 +29,7 @@ import {
   type TimeSubscriber,
   useAudioPlayer,
 } from '@/features/playback/hooks/use-audio-player';
+import { usePlaybackLoop, type PlaybackLoop } from '@/features/playback/hooks/use-playback-loop';
 import { usePlaybackTempo } from '@/features/playback/hooks/use-playback-tempo';
 import { t } from '@/i18n';
 import type { Song } from '@/types/Song';
@@ -47,6 +48,7 @@ export type PlaybackTransportState = {
   initialTempo: number;
   isChangingTempo: boolean;
   tempoAvailable: boolean;
+  loop: PlaybackLoop;
 };
 
 export type PlaybackTransportActions = {
@@ -65,6 +67,9 @@ export type PlaybackTransportActions = {
   handleExit: () => void;
   getTempo: () => number;
   changeTempo: (delta: -1 | 1) => void;
+  cycleLoop: () => void;
+  jumpToLoopStart: () => void;
+  clearLoop: () => void;
 };
 
 const TransportStateContext = createContext<PlaybackTransportState | null>(null);
@@ -147,6 +152,12 @@ export function PlaybackTransportProvider({
     isChangingTempoNow,
     cancelTempoChange,
   } = usePlaybackTempo(song, audio, paused);
+  const { loop, cycleLoop, jumpToLoopStart, clearLoop, seek } = usePlaybackLoop({
+    audio,
+    paused,
+    getTempo,
+    isChangingTempoNow,
+  });
 
   useEffect(() => {
     if (typeof audio.error === 'string' && audio.error !== '') {
@@ -176,16 +187,6 @@ export function PlaybackTransportProvider({
     audio.resume();
   }, [audio, isChangingTempoNow]);
 
-  const seekAudio = audio.seek;
-  const seek = useCallback(
-    (time: number) => {
-      if (!isChangingTempoNow()) {
-        seekAudio(time);
-      }
-    },
-    [isChangingTempoNow, seekAudio],
-  );
-
   const handleExit = useCallback(() => {
     cancelTempoChange();
     audio.cleanup();
@@ -211,6 +212,7 @@ export function PlaybackTransportProvider({
       initialTempo,
       isChangingTempo,
       tempoAvailable,
+      loop,
     }),
     [
       audio.isReady,
@@ -226,6 +228,7 @@ export function PlaybackTransportProvider({
       initialTempo,
       isChangingTempo,
       tempoAvailable,
+      loop,
     ],
   );
 
@@ -245,6 +248,9 @@ export function PlaybackTransportProvider({
       handleExit,
       getTempo,
       changeTempo,
+      cycleLoop,
+      jumpToLoopStart,
+      clearLoop,
     }),
     [
       audio.subscribe,
@@ -261,6 +267,9 @@ export function PlaybackTransportProvider({
       handleExit,
       getTempo,
       changeTempo,
+      cycleLoop,
+      jumpToLoopStart,
+      clearLoop,
     ],
   );
 

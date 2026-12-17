@@ -832,5 +832,15 @@
   "playback.tempo.preparing": "Changing speed…",
   "playback.tempo.preparingDescription": "Preparing the audio to continue from the same point.",
   "playback.tempo.unavailable": "Speed changes are unavailable for this song.",
-  "playback.tempo.failed": "Could not change speed: {{error}}"
+  "playback.tempo.failed": "Could not change speed: {{error}}",
+  "playback.loop.off": "Loop off",
+  "playback.loop.start": "A {{start}}",
+  "playback.loop.active": "Loop A {{start}} – B {{end}}",
+  "playback.loop.setStart": "Set A",
+  "playback.loop.setEnd": "Set B",
+  "playback.loop.jump": "Jump to A",
+  "playback.loop.clear": "Clear loop",
+  "playback.loop.invalidEnd": "Move farther past A before setting B.",
+  "playback.loop.failed": "Could not change the loop: {{error}}",
+  "playback.loop.invalidRange": "The loop points must be within the track, with B after A."
 }

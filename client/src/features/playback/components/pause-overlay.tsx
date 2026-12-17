@@ -1,5 +1,6 @@
 import type { PlaybackCommand } from '@/bridge/playback-status';
 import { PlaybackActionButtons } from '@/features/playback/components/playback-action-buttons';
+import { useLoopControls } from '@/features/playback/hooks/use-loop-controls';
 import type { PlaybackAction } from '@/features/playback/lib/playback-actions';
 import { t } from '@/i18n';
 import {
@@ -19,6 +20,7 @@ type PauseOverlayProps = {
 
 export const PauseOverlay = ({ open, actions, onCommand }: PauseOverlayProps) => {
   const onContinue = () => onCommand('resume');
+  const loop = useLoopControls();
 
   return (
     <>
@@ -34,13 +36,18 @@ export const PauseOverlay = ({ open, actions, onCommand }: PauseOverlayProps) =>
               {t('playback.pauseOverlay.exitingNowWonAposTDescription')}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <output aria-live="polite" className="text-sm tabular-nums text-muted-foreground">
+            {loop.status}
+          </output>
           <AlertDialogFooter>
             <PlaybackActionButtons
               actions={actions}
               onCommand={onCommand}
               open={open}
               onBack={onContinue}
+              additionalActions={loop.actions}
               className="w-full justify-end"
+              buttonClassName="[@media(any-pointer:coarse)]:min-h-11"
             />
           </AlertDialogFooter>
         </AlertDialogContent>

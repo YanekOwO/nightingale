@@ -233,15 +233,23 @@ export function useSourceVideoSync({
   }, [getCurrentTime, tempoRatio, toSourceTime, videoRef]);
 
   useEffect(() => {
-    return subscribe((time) => {
+    return subscribe((time, event) => {
       const video = videoRef.current;
       if (!video || !readyRef.current) {
         return;
       }
 
-      correctDrift(video, toSourceTime(time), lastSyncRef, 'throttled');
+      if (event === 'seek' || event === 'tempo') {
+        video.currentTime = clampSeekTarget(toSourceTime(getCurrentTime()), video);
+        lastSyncRef.current = performance.now();
+        if (isPlayingRef.current && video.paused) {
+          safePlay(video);
+        }
+      } else {
+        correctDrift(video, toSourceTime(time), lastSyncRef, 'throttled');
+      }
     });
-  }, [subscribe, toSourceTime, videoRef]);
+  }, [getCurrentTime, isPlayingRef, subscribe, toSourceTime, videoRef]);
 
   return { ready };
 }

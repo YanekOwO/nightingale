@@ -832,5 +832,15 @@
   "playback.tempo.preparing": "Tempo wird geändert…",
   "playback.tempo.preparingDescription": "Audio wird vorbereitet, um an derselben Stelle fortzufahren.",
   "playback.tempo.unavailable": "Das Tempo kann für diesen Song nicht geändert werden.",
-  "playback.tempo.failed": "Tempo konnte nicht geändert werden: {{error}}"
+  "playback.tempo.failed": "Tempo konnte nicht geändert werden: {{error}}",
+  "playback.loop.off": "Schleife aus",
+  "playback.loop.start": "A {{start}}",
+  "playback.loop.active": "Schleife A {{start}} – B {{end}}",
+  "playback.loop.setStart": "A setzen",
+  "playback.loop.setEnd": "B setzen",
+  "playback.loop.jump": "Zu A springen",
+  "playback.loop.clear": "Schleife löschen",
+  "playback.loop.invalidEnd": "Gehe etwas weiter über A hinaus, bevor du B setzt.",
+  "playback.loop.failed": "Die Schleife konnte nicht geändert werden: {{error}}",
+  "playback.loop.invalidRange": "Die Schleifenpunkte müssen innerhalb des Titels liegen, mit B nach A."
 }

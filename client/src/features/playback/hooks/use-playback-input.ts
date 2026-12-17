@@ -33,6 +33,8 @@ type KeyboardActions = {
   handleToggleMicMonitor: () => void;
   multiplayer: boolean;
   changeTempo: (delta: -1 | 1) => void;
+  cycleLoop: () => void;
+  jumpToLoopStart: () => void;
 };
 
 function handleGuideKey(key: string, actions: KeyboardActions): boolean {
@@ -99,14 +101,26 @@ function handlePauseShortcut(event: KeyboardEvent, actions: KeyboardActions): bo
   return true;
 }
 
-function handleTempoShortcut(event: KeyboardEvent, actions: KeyboardActions): boolean {
-  if (event.key !== ',' && event.key !== '.') {
+function handlePracticeShortcut(event: KeyboardEvent, actions: KeyboardActions): boolean {
+  if (event.repeat || event.shiftKey) {
     return false;
   }
-  if (!event.repeat && !event.shiftKey) {
-    event.preventDefault();
-    actions.changeTempo(event.key === ',' ? -1 : 1);
+
+  switch (event.key.toLowerCase()) {
+    case ',':
+    case '.':
+      actions.changeTempo(event.key === ',' ? -1 : 1);
+      break;
+    case 'l':
+      actions.cycleLoop();
+      break;
+    case 'k':
+      actions.jumpToLoopStart();
+      break;
+    default:
+      return false;
   }
+  event.preventDefault();
   return true;
 }
 
@@ -114,7 +128,7 @@ function handleKeyboardShortcut(event: KeyboardEvent, actions: KeyboardActions):
   if (
     playbackShortcutBlocked(event) ||
     handlePauseShortcut(event, actions) ||
-    handleTempoShortcut(event, actions)
+    handlePracticeShortcut(event, actions)
   ) {
     return;
   }
@@ -164,7 +178,7 @@ function handleRollMenu(action: NavAction): boolean {
 function handlePlaybackControlInput(action: NavAction): boolean {
   const controls = Array.from(
     document.querySelectorAll<HTMLElement>(
-      '[data-playback-tempo] button:not([disabled]), [data-piano-roll] button:not([disabled])',
+      '[data-playback-tempo] button:not([disabled]), [data-playback-loop] button:not([disabled]), [data-piano-roll] button:not([disabled])',
     ),
   );
   const index = controls.findIndex((control) => control === document.activeElement);
@@ -198,6 +212,8 @@ export function usePlaybackInput(config: AppConfig | null, enabled = true) {
     handlePause,
     handleContinue,
     changeTempo,
+    cycleLoop,
+    jumpToLoopStart,
   } = usePlaybackTransportActions();
   const { cycleTheme, cycleFlavor } = usePlaybackThemeActions();
   const { firstSegmentStart, lastSegmentEnd, introSkipLeadSec } = usePlaybackTranscriptState();
@@ -229,26 +245,17 @@ export function usePlaybackInput(config: AppConfig | null, enabled = true) {
     handleSkipOutro,
   ]);
 
-  // Gamepad: nav.back = pause/resume, nav.confirm = skip intro/outro
   useNavInput(
     useCallback(
       (action) => {
-        if (!enabled || !interactive) {
+        if (!enabled || !interactive || pausedRef.current) {
           return;
         }
-        if (!pausedRef.current && handleRollMenu(action)) {
+        if (handleRollMenu(action)) {
           return;
         }
         if (action.back) {
-          if (pausedRef.current) {
-            handleContinue();
-          } else {
-            handlePause();
-          }
-          return;
-        }
-
-        if (pausedRef.current) {
+          handlePause();
           return;
         }
 
@@ -260,7 +267,7 @@ export function usePlaybackInput(config: AppConfig | null, enabled = true) {
           skipGap();
         }
       },
-      [enabled, handlePause, handleContinue, interactive, pausedRef, skipGap],
+      [enabled, handlePause, interactive, pausedRef, skipGap],
     ),
   );
 
@@ -285,6 +292,8 @@ export function usePlaybackInput(config: AppConfig | null, enabled = true) {
       handleToggleMicMonitor,
       multiplayer,
       changeTempo,
+      cycleLoop,
+      jumpToLoopStart,
     };
     const onKeyDown = (event: KeyboardEvent) => handleKeyboardShortcut(event, actions);
 
@@ -309,5 +318,7 @@ export function usePlaybackInput(config: AppConfig | null, enabled = true) {
     handleToggleMicMonitor,
     multiplayer,
     changeTempo,
+    cycleLoop,
+    jumpToLoopStart,
   ]);
 }

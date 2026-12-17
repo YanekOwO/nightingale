@@ -25,6 +25,8 @@ While a song is playing:
 - **+ / -**: Adjust guide vocal volume
 - Press `[` or `]` to lower or raise master volume.
 - Press `,` or `.` to slow down or speed up the current session.
+- Press **L** to set the start of a loop, press it again to set the end, and press it a third time to clear the loop.
+- Press **K** to jump to the start of the loop.
 - **T**: Cycle through background themes (shaders, video, source)
 - **F**: Cycle through Pixabay video flavors (Nature, Underwater, Space, City, Countryside)
 - **M**: Toggle microphone for pitch scoring during solo playback
